@@ -4,9 +4,8 @@ window.ARCADE_CONFIG = {
   // Nome da pasta que você subiu no Google Drive (ex: "Videogames" ou "upload-para-nuvem")
   driveFolderName: "Videogames",
 
-  // Opcional: preencha seu OAuth Client ID do Google Cloud para não precisar digitar no navegador
-  // Veja o passo a passo completo no arquivo GUIA_PUBLICACAO.md
-  googleClientId: "",
+  // OAuth Client ID do projeto Google Cloud (cloud-arcade-stefanordc)
+  googleClientId: "73239925930-qpla8otuhupqoa63jln0gh0v56bpqt7a.apps.googleusercontent.com",
 
   // Opcional: URL pública/privada de um bucket Cloudflare R2, S3 ou servidor próprio
   // Exemplo: "https://pub-xxxxxxxxxxxx.r2.dev"
