@@ -1129,14 +1129,35 @@
     return null;
   }
 
-  function uploadFileXhr(url, method, body, onProgress) {
+  async function uploadResumableToDrive(file, targetFolderId, onProgress) {
+    // 1. Inicia sessão de upload resumível (suporta arquivos grandes > 5 MB com confiabilidade total)
+    const initResp = await fetch(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${state.drive.accessToken}`,
+          "Content-Type": "application/json; charset=UTF-8",
+          "X-Upload-Content-Type": "application/octet-stream",
+          "X-Upload-Content-Length": String(file.size),
+        },
+        body: JSON.stringify({ name: file.name, parents: [targetFolderId] }),
+      }
+    );
+    if (!initResp.ok) {
+      const txt = await initResp.text().catch(() => "");
+      throw new Error(`Falha ao iniciar upload (${initResp.status}): ${txt.slice(0, 120)}`);
+    }
+    const uploadUrl = initResp.headers.get("Location");
+    if (!uploadUrl) {
+      throw new Error("Google Drive não retornou URL de upload resumível.");
+    }
+
+    // 2. Envia o arquivo binário via PUT com progresso real em MB
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open(method, url, true);
-      xhr.setRequestHeader("Authorization", `Bearer ${state.drive.accessToken}`);
-      if (method === "PATCH") {
-        xhr.setRequestHeader("Content-Type", "application/octet-stream");
-      }
+      xhr.open("PUT", uploadUrl, true);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable && onProgress) {
           onProgress(ev.loaded, ev.total);
@@ -1149,7 +1170,7 @@
       xhr.onerror = () => reject(new Error("Erro de rede durante o upload"));
       xhr.onabort = () => reject(Object.assign(new Error("Upload cancelado"), { name: "AbortError" }));
       state.abortController = { abort: () => xhr.abort() };
-      xhr.send(body);
+      xhr.send(file);
     });
   }
 
@@ -1163,13 +1184,14 @@
     }
 
     el.dlTitle.textContent = "Enviando ROMs para o Google Drive...";
-    el.dlSubtitle.textContent = "Os arquivos estão sendo salvos automaticamente nas pastas certas (ps1/, snes/, gba/, sms/) do seu Drive.";
+    el.dlSubtitle.textContent = "Arquivos que já estão no seu Drive são pulados automaticamente.";
     el.dlFill.style.width = "0%";
     el.dlBytes.textContent = `0 / ${files.length} arquivos`;
     el.dlPercent.textContent = "0%";
     el.downloadOverlay.classList.remove("hidden");
 
     let uploaded = 0;
+    let alreadyExists = 0;
     let skipped = 0;
     try {
       for (let i = 0; i < files.length; i++) {
@@ -1180,16 +1202,22 @@
           continue;
         }
         const folderName = CONSOLES[core].uploadFolder;
-        el.dlTitle.textContent = `Enviando (${i + 1}/${files.length}): ${file.name}`;
-        el.dlBytes.textContent = `0 MB / ${formatBytes(file.size)} → ${folderName}/`;
-        el.dlFill.style.width = "0%";
-        el.dlPercent.textContent = "0%";
-
         const targetFolder = await ensureDriveSubfolder(folderName, state.drive.rootFolderId);
         const safeName = file.name.replace(/'/g, "\\'");
         const existing = await driveList(
           `'${targetFolder.id}' in parents and name='${safeName}' and trashed=false`
         );
+
+        if (existing[0]) {
+          alreadyExists++;
+          el.dlTitle.textContent = `Pulando já existente (${i + 1}/${files.length}): ${file.name}`;
+          continue;
+        }
+
+        el.dlTitle.textContent = `Enviando (${i + 1}/${files.length}): ${file.name}`;
+        el.dlBytes.textContent = `0 MB / ${formatBytes(file.size)} → ${folderName}/`;
+        el.dlFill.style.width = "0%";
+        el.dlPercent.textContent = "0%";
 
         const onProg = (loaded, total) => {
           const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
@@ -1198,38 +1226,19 @@
           el.dlPercent.textContent = `${pct}%`;
         };
 
-        if (existing[0]) {
-          await uploadFileXhr(
-            `https://www.googleapis.com/upload/drive/v3/files/${existing[0].id}?uploadType=media`,
-            "PATCH",
-            file,
-            onProg
-          );
-        } else {
-          const form = new FormData();
-          form.append(
-            "metadata",
-            new Blob([JSON.stringify({ name: file.name, parents: [targetFolder.id] })], {
-              type: "application/json",
-            })
-          );
-          form.append("file", file);
-          await uploadFileXhr(
-            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
-            "POST",
-            form,
-            onProg
-          );
-        }
+        await uploadResumableToDrive(file, targetFolder.id, onProg);
         uploaded++;
       }
 
       el.dlFill.style.width = "100%";
       el.dlPercent.textContent = "100%";
       await loadGoogleDriveLibrary();
+      const extra = [];
+      if (alreadyExists) extra.push(`${alreadyExists} já existiam`);
+      if (skipped) extra.push(`${skipped} ignorado(s)`);
       showToast(
-        `${uploaded} jogo(s) enviado(s) para o Google Drive!${skipped ? ` (${skipped} ignorado(s) por formato)` : ""}`,
-        5000
+        `${uploaded} jogo(s) enviado(s) para o Google Drive!${extra.length ? ` (${extra.join(", ")})` : ""}`,
+        6000
       );
     } catch (err) {
       if (err.name === "AbortError") showToast("Envio cancelado.");
