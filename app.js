@@ -22,6 +22,7 @@
   const state = {
     mode: "none", // "none" | "local" | "cloud-url" | "gdrive"
     settings: loadSettings(),
+    analogAsDpad: loadAnalogPreference(),
     games: [],
     filter: "all",
     recentFilter: "all",
@@ -98,6 +99,7 @@
     playerConsoleBadge: document.getElementById("player-console-badge"),
     playerTitle: document.getElementById("player-title"),
     playerStatus: document.getElementById("player-status"),
+    btnToggleAnalog: document.getElementById("btn-toggle-analog"),
     btnSyncSave: document.getElementById("btn-sync-save"),
     btnFullscreen: document.getElementById("btn-fullscreen"),
     btnClosePlayer: document.getElementById("btn-close-player"),
@@ -127,6 +129,19 @@
   function saveSettings(next) {
     state.settings = Object.assign({}, state.settings, next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+  }
+
+  function loadAnalogPreference() {
+    const saved = localStorage.getItem("cloud_arcade_analog_dpad_v1");
+    return saved === null ? true : saved === "1";
+  }
+
+  function updateAnalogButtonUI() {
+    if (!el.btnToggleAnalog) return;
+    el.btnToggleAnalog.textContent = state.analogAsDpad
+      ? "Analógico + Setas: ON"
+      : "Analógico + Setas: OFF";
+    el.btnToggleAnalog.classList.toggle("btn-primary", state.analogAsDpad);
   }
 
   function loadSavedDriveToken() {
@@ -1036,6 +1051,7 @@
         : "Iniciando emulador...";
       el.btnSyncSave.textContent =
         state.mode === "gdrive" ? "Salvar na Nuvem (.srm)" : "Baixar Save (.srm)";
+      updateAnalogButtonUI();
 
       window.__ARCADE_LAUNCH__ = {
         core: game.core,
@@ -1043,6 +1059,7 @@
         gameName: game.fileName,
         biosUrl,
         initialSrmBytes,
+        analogAsDpad: state.analogAsDpad,
         emulatorCdn: DEFAULT_CFG.emulatorCdn,
         language: DEFAULT_CFG.language,
         onStatus: (text) => {
@@ -1228,6 +1245,22 @@
 
   el.btnDlCancel.addEventListener("click", () => {
     if (state.abortController) state.abortController.abort();
+  });
+
+  el.btnToggleAnalog.addEventListener("click", () => {
+    state.analogAsDpad = !state.analogAsDpad;
+    localStorage.setItem("cloud_arcade_analog_dpad_v1", state.analogAsDpad ? "1" : "0");
+    updateAnalogButtonUI();
+    try {
+      const fn =
+        el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_SET_ANALOG_DPAD__;
+      if (fn) fn(state.analogAsDpad);
+    } catch (_) {}
+    showToast(
+      state.analogAsDpad
+        ? "Analógico esquerdo + Setas ativados!"
+        : "Modo padrão (somente Setas no D-Pad)."
+    );
   });
 
   el.btnSyncSave.addEventListener("click", () => exportOrSyncCurrentSave(false));

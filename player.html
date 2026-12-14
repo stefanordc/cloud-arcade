@@ -61,6 +61,81 @@
         return;
       }
 
+      // Espelha o Analógico Esquerdo nas Setas (D-Pad) mantendo as setas físicas ativas
+      // Compatível com DualShock 4 (PS4), DualSense (PS5), Xbox e controles padrão HTML5
+      const DEADZONE = 0.35;
+      window.__ARCADE_ANALOG_DPAD__ = launch.analogAsDpad !== false;
+
+      if (typeof navigator.getGamepads === "function") {
+        const nativeGetGamepads = navigator.getGamepads.bind(navigator);
+        const cloneButton = (btn, forcePressed) => {
+          const pressed = Boolean(forcePressed || (btn && (btn === 1 || btn.pressed)));
+          const touched = Boolean(pressed || (btn && btn.touched));
+          const value = pressed ? 1 : (btn && typeof btn.value === "number" ? btn.value : 0);
+          return { pressed, touched, value };
+        };
+
+        const patchedGetGamepads = function () {
+          const pads = nativeGetGamepads();
+          if (!window.__ARCADE_ANALOG_DPAD__ || !pads) return pads;
+
+          const out = [];
+          for (let i = 0; i < pads.length; i++) {
+            const gp = pads[i];
+            if (!gp || !gp.axes || gp.axes.length < 2 || !gp.buttons || gp.buttons.length < 16) {
+              out.push(gp);
+              continue;
+            }
+
+            const lx = gp.axes[0] || 0;
+            const ly = gp.axes[1] || 0;
+
+            const analogUp = ly < -DEADZONE;
+            const analogDown = ly > DEADZONE;
+            const analogLeft = lx < -DEADZONE;
+            const analogRight = lx > DEADZONE;
+
+            const buttons = new Array(gp.buttons.length);
+            for (let b = 0; b < gp.buttons.length; b++) {
+              if (b === 12) buttons[b] = cloneButton(gp.buttons[b], analogUp);
+              else if (b === 13) buttons[b] = cloneButton(gp.buttons[b], analogDown);
+              else if (b === 14) buttons[b] = cloneButton(gp.buttons[b], analogLeft);
+              else if (b === 15) buttons[b] = cloneButton(gp.buttons[b], analogRight);
+              else buttons[b] = cloneButton(gp.buttons[b], false);
+            }
+
+            // Zera axes[0]/axes[1] apenas no proxy quando espelhado nas setas para evitar duplo scroll em menus
+            const axes = Array.from(gp.axes);
+            axes[0] = 0;
+            axes[1] = 0;
+
+            out.push({
+              id: gp.id,
+              index: gp.index,
+              connected: gp.connected,
+              mapping: gp.mapping,
+              timestamp: gp.timestamp,
+              axes,
+              buttons,
+            });
+          }
+          return out;
+        };
+
+        try {
+          Object.defineProperty(navigator, "getGamepads", {
+            configurable: true,
+            value: patchedGetGamepads,
+          });
+        } catch (_) {
+          navigator.getGamepads = patchedGetGamepads;
+        }
+      }
+
+      window.__ARCADE_SET_ANALOG_DPAD__ = function (enabled) {
+        window.__ARCADE_ANALOG_DPAD__ = Boolean(enabled);
+      };
+
       const cdn = launch.emulatorCdn || "https://cdn.emulatorjs.org/stable/data/";
 
       window.EJS_player = "#game";
