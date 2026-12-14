@@ -1,0 +1,953 @@
+(function () {
+  "use strict";
+
+  const STORAGE_KEY = "cloud_arcade_settings_v1";
+  const DEFAULT_CFG = Object.assign(
+    {
+      driveFolderName: "Videogames",
+      googleClientId: "",
+      cloudBaseUrl: "",
+      emulatorCdn: "https://cdn.emulatorjs.org/stable/data/",
+      language: "pt-BR",
+    },
+    window.ARCADE_CONFIG || {}
+  );
+
+  // Estado global da aplicação
+  const state = {
+    mode: "none", // "none" | "local" | "cloud-url" | "gdrive"
+    settings: loadSettings(),
+    games: [],
+    filter: "all",
+    search: "",
+    baseUrl: "",
+    biosInfo: null, // { name, url?, driveFileId? }
+    drive: {
+      accessToken: null,
+      tokenClient: null,
+      rootFolderId: null,
+      savesFolderId: null,
+      savesByName: new Map(), // filename -> fileId
+    },
+    activeSession: null, // { game, objectUrls: [], currentSrmName }
+    abortController: null,
+  };
+
+  // Elementos DOM
+  const el = {
+    statusPill: document.getElementById("status-pill"),
+    statusText: document.getElementById("status-text"),
+    heroBanner: document.getElementById("hero-banner"),
+    gamesGrid: document.getElementById("games-grid"),
+    emptyState: document.getElementById("empty-state"),
+    emptyTitle: document.getElementById("empty-title"),
+    emptyDesc: document.getElementById("empty-desc"),
+    librarySummary: document.getElementById("library-summary"),
+    biosIndicator: document.getElementById("bios-indicator"),
+    searchInput: document.getElementById("search-input"),
+    filterPills: document.querySelectorAll(".pill"),
+    dropzone: document.getElementById("dropzone"),
+    localRomInput: document.getElementById("local-rom-input"),
+
+    btnConnectDrive: document.getElementById("btn-connect-drive"),
+    btnHeroDrive: document.getElementById("btn-hero-drive"),
+    btnSettings: document.getElementById("btn-settings"),
+    btnHeroSettings: document.getElementById("btn-hero-settings"),
+    btnEmptySettings: document.getElementById("btn-empty-settings"),
+    btnHelp: document.getElementById("btn-help"),
+
+    settingsOverlay: document.getElementById("settings-overlay"),
+    cfgClientId: document.getElementById("cfg-client-id"),
+    cfgDriveFolder: document.getElementById("cfg-drive-folder"),
+    cfgCloudUrl: document.getElementById("cfg-cloud-url"),
+    btnSettingsClose: document.getElementById("btn-settings-close"),
+    btnSaveSettings: document.getElementById("btn-save-settings"),
+    btnUseCloudUrl: document.getElementById("btn-use-cloud-url"),
+
+    helpOverlay: document.getElementById("help-overlay"),
+    btnHelpClose: document.getElementById("btn-help-close"),
+
+    downloadOverlay: document.getElementById("download-overlay"),
+    dlTitle: document.getElementById("dl-title"),
+    dlSubtitle: document.getElementById("dl-subtitle"),
+    dlFill: document.getElementById("dl-fill"),
+    dlBytes: document.getElementById("dl-bytes"),
+    dlPercent: document.getElementById("dl-percent"),
+    btnDlCancel: document.getElementById("btn-dl-cancel"),
+
+    playerOverlay: document.getElementById("player-overlay"),
+    playerFrame: document.getElementById("player-frame"),
+    playerConsoleBadge: document.getElementById("player-console-badge"),
+    playerTitle: document.getElementById("player-title"),
+    playerStatus: document.getElementById("player-status"),
+    btnSyncSave: document.getElementById("btn-sync-save"),
+    btnFullscreen: document.getElementById("btn-fullscreen"),
+    btnClosePlayer: document.getElementById("btn-close-player"),
+
+    toast: document.getElementById("toast"),
+  };
+
+  // ==================== Utilitários ====================
+
+  function loadSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      return {
+        googleClientId: saved.googleClientId || DEFAULT_CFG.googleClientId || "",
+        driveFolderName: saved.driveFolderName || DEFAULT_CFG.driveFolderName || "Videogames",
+        cloudBaseUrl: saved.cloudBaseUrl || DEFAULT_CFG.cloudBaseUrl || "",
+      };
+    } catch (_) {
+      return {
+        googleClientId: DEFAULT_CFG.googleClientId || "",
+        driveFolderName: DEFAULT_CFG.driveFolderName || "Videogames",
+        cloudBaseUrl: DEFAULT_CFG.cloudBaseUrl || "",
+      };
+    }
+  }
+
+  function saveSettings(next) {
+    state.settings = Object.assign({}, state.settings, next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return "—";
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  let toastTimer = null;
+  function showToast(msg, duration = 3800) {
+    el.toast.textContent = msg;
+    el.toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.add("hidden"), duration);
+  }
+
+  function setConnectionStatus(connected, label) {
+    el.statusPill.classList.toggle("connected", connected);
+    el.statusText.textContent = label;
+  }
+
+  function encodeRelativePath(relPath) {
+    return relPath
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+  }
+
+  function prettyTitleFromFilename(fname) {
+    return fname
+      .replace(/\.[^.]+$/, "")
+      .replace(/\s*\([^)]*\)/g, "")
+      .replace(/\s*\[[^\]]*\]/g, "")
+      .trim();
+  }
+
+  function defaultMetaForFile(fname, core) {
+    const title = prettyTitleFromFilename(fname);
+    const palette =
+      core === "psx"
+        ? ["#0284c7", "#1e293b"]
+        : ["#7c3aed", "#1e1b4b"];
+    return {
+      title,
+      year: "",
+      genre: core === "psx" ? "PlayStation 1" : "Super Nintendo",
+      icon: core === "psx" ? "💿" : "🕹️",
+      accent: palette,
+    };
+  }
+
+  // ==================== Renderização da Biblioteca ====================
+
+  function renderLibrary() {
+    const query = state.search.trim().toLowerCase();
+    const filtered = state.games.filter((g) => {
+      if (state.filter !== "all" && g.core !== state.filter) return false;
+      if (query && !g.title.toLowerCase().includes(query) && !g.fileName.toLowerCase().includes(query)) {
+        return false;
+      }
+      return true;
+    });
+
+    const totalSize = state.games.reduce((acc, g) => acc + (g.sizeBytes || 0), 0);
+    const ps1Count = state.games.filter((g) => g.core === "psx").length;
+    const snesCount = state.games.filter((g) => g.core === "snes").length;
+
+    if (state.games.length > 0) {
+      el.librarySummary.textContent = `${state.games.length} jogos (${ps1Count} PS1 · ${snesCount} SNES) — ${formatBytes(totalSize)} na fonte`;
+    } else {
+      el.librarySummary.textContent = "Nenhuma biblioteca conectada";
+    }
+
+    if (state.biosInfo) {
+      el.biosIndicator.textContent = `BIOS PS1 detectada: ${state.biosInfo.name}`;
+    } else if (state.games.some((g) => g.core === "psx")) {
+      el.biosIndicator.textContent = "PS1 usando BIOS emulada (HLE) — opcional adicionar scph5501.bin em bios/";
+    } else {
+      el.biosIndicator.textContent = "";
+    }
+
+    el.heroBanner.classList.toggle("hidden", state.mode !== "none");
+
+    if (filtered.length === 0) {
+      el.gamesGrid.innerHTML = "";
+      el.emptyState.classList.remove("hidden");
+      if (state.games.length > 0) {
+        el.emptyTitle.textContent = "Nenhum jogo encontrado com esse filtro";
+        el.emptyDesc.textContent = "Limpe a busca ou troque o filtro de console acima.";
+      } else {
+        el.emptyTitle.textContent = "Nenhum jogo conectado ainda";
+        el.emptyDesc.textContent =
+          "Conecte seu Google Drive, informe a URL de um bucket Cloudflare R2/S3, ou arraste uma ROM abaixo.";
+      }
+      return;
+    }
+
+    el.emptyState.classList.add("hidden");
+    el.gamesGrid.innerHTML = "";
+
+    for (const game of filtered) {
+      const card = document.createElement("article");
+      card.className = "game-card";
+      card.tabIndex = 0;
+
+      const [c1, c2] = game.accent || ["#4f46e5", "#0f172a"];
+      const hasSave = Boolean(game.saveFile || game.driveSaveId);
+
+      card.innerHTML = `
+        <div class="game-cover" style="background: linear-gradient(135deg, ${c1}, ${c2});">
+          <div class="cover-pattern" aria-hidden="true">${game.icon || "🎮"}</div>
+          <div class="cover-top">
+            <span class="console-badge ${game.core}">${game.core === "psx" ? "PS1" : "SNES"}</span>
+            ${hasSave ? `<span class="save-badge">Save</span>` : ""}
+          </div>
+          <div class="cover-title">${escapeHtml(game.title)}</div>
+        </div>
+        <div class="game-meta">
+          <div class="game-info">
+            <div>${escapeHtml(game.genre || game.console)}${game.year ? ` · ${game.year}` : ""}</div>
+            <div>${formatBytes(game.sizeBytes)}</div>
+          </div>
+          <span class="play-chip">▶ Jogar</span>
+        </div>
+      `;
+
+      card.addEventListener("click", () => launchGame(game));
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          launchGame(game);
+        }
+      });
+
+      el.gamesGrid.appendChild(card);
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // ==================== Carregamento via URL / Modo Local ====================
+
+  async function connectHttpLibrary(baseUrl, modeLabel, modeKey) {
+    const cleanBase = baseUrl.replace(/\/+$/, "");
+    const resp = await fetch(`${cleanBase}/library.json`, { cache: "no-store" });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} ao buscar library.json`);
+    }
+    const catalog = await resp.json();
+    if (!catalog || !Array.isArray(catalog.games)) {
+      throw new Error("library.json inválido");
+    }
+
+    state.mode = modeKey;
+    state.baseUrl = cleanBase;
+    state.biosInfo = null;
+    state.games = catalog.games.map((g) =>
+      Object.assign({}, g, {
+        source: modeKey,
+        url: `${cleanBase}/${encodeRelativePath(g.file)}`,
+        saveUrl: g.saveFile ? `${cleanBase}/${encodeRelativePath(g.saveFile)}` : null,
+      })
+    );
+
+    // Verifica BIOS opcional de PS1
+    const candidates = catalog.biosCandidates || [
+      "bios/scph5501.bin",
+      "bios/SCPH1001.BIN",
+      "bios/PSXONPSP660.bin",
+    ];
+    for (const rel of candidates) {
+      try {
+        const biosUrl = `${cleanBase}/${encodeRelativePath(rel)}`;
+        const head = await fetch(biosUrl, { method: "HEAD" });
+        if (head.ok) {
+          state.biosInfo = { name: rel.split("/").pop(), url: biosUrl };
+          break;
+        }
+      } catch (_) {}
+    }
+
+    setConnectionStatus(true, modeLabel);
+    renderLibrary();
+  }
+
+  // ==================== Integração Google Drive ====================
+
+  async function driveJson(url, opts = {}) {
+    const headers = Object.assign(
+      { Authorization: `Bearer ${state.drive.accessToken}` },
+      opts.headers || {}
+    );
+    const resp = await fetch(url, Object.assign({}, opts, { headers }));
+    if (resp.status === 401) {
+      state.drive.accessToken = null;
+      throw new Error("Sessão do Google Drive expirou. Clique em Conectar Google Drive novamente.");
+    }
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => "");
+      throw new Error(`Google Drive erro ${resp.status}: ${txt.slice(0, 180)}`);
+    }
+    return resp.json();
+  }
+
+  async function driveList(q) {
+    const files = [];
+    let pageToken = "";
+    do {
+      const params = new URLSearchParams({
+        q,
+        fields: "nextPageToken,files(id,name,mimeType,size)",
+        pageSize: "200",
+        spaces: "drive",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const data = await driveJson(`https://www.googleapis.com/drive/v3/files?${params}`);
+      if (data.files) files.push(...data.files);
+      pageToken = data.nextPageToken || "";
+    } while (pageToken);
+    return files;
+  }
+
+  async function findDriveFolder(name, parentId = null) {
+    const safeName = name.replace(/'/g, "\\'");
+    let q = `mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`;
+    if (parentId) q += ` and '${parentId}' in parents`;
+    const list = await driveList(q);
+    return list[0] || null;
+  }
+
+  async function ensureDriveSubfolder(name, parentId) {
+    const existing = await findDriveFolder(name, parentId);
+    if (existing) return existing;
+    return driveJson("https://www.googleapis.com/drive/v3/files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        mimeType: "application/vnd.google-apps.folder",
+        parents: [parentId],
+      }),
+    });
+  }
+
+  async function loadGoogleDriveLibrary() {
+    setConnectionStatus(false, "Lendo Google Drive...");
+    const targetName = (state.settings.driveFolderName || "Videogames").trim();
+
+    let root = await findDriveFolder(targetName);
+    if (!root && targetName !== "upload-para-nuvem") {
+      root = await findDriveFolder("upload-para-nuvem");
+    }
+    if (!root) {
+      throw new Error(
+        `Pasta "${targetName}" não encontrada no seu Google Drive. Suba a pasta "upload-para-nuvem" e renomeie para "${targetName}".`
+      );
+    }
+
+    state.drive.rootFolderId = root.id;
+    state.drive.savesByName.clear();
+    state.biosInfo = null;
+
+    const rootChildren = await driveList(`'${root.id}' in parents and trashed=false`);
+    const byNameLower = new Map(rootChildren.map((f) => [f.name.toLowerCase(), f]));
+
+    // Tenta ler library.json para metadados bonitos (título, ano, gênero, cores)
+    const metaByFileName = new Map();
+    const libFile = byNameLower.get("library.json");
+    if (libFile) {
+      try {
+        const resp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${libFile.id}?alt=media`,
+          { headers: { Authorization: `Bearer ${state.drive.accessToken}` } }
+        );
+        if (resp.ok) {
+          const cat = await resp.json();
+          for (const g of cat.games || []) {
+            metaByFileName.set(g.fileName.toLowerCase(), g);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Subpasta saves/
+    let savesFolder = byNameLower.get("saves");
+    if (!savesFolder) {
+      savesFolder = await ensureDriveSubfolder("saves", root.id);
+    }
+    state.drive.savesFolderId = savesFolder.id;
+    const saveFiles = await driveList(`'${savesFolder.id}' in parents and trashed=false`);
+    for (const sf of saveFiles) {
+      state.drive.savesByName.set(sf.name.toLowerCase(), sf.id);
+    }
+
+    // Subpasta bios/
+    const biosFolder = byNameLower.get("bios");
+    if (biosFolder) {
+      const biosFiles = await driveList(`'${biosFolder.id}' in parents and trashed=false`);
+      const binFiles = biosFiles.filter((f) => /\.bin$/i.test(f.name));
+      const preferred =
+        binFiles.find((f) => /scph5501|scph1001|psxonpsp660/i.test(f.name)) || binFiles[0];
+      if (preferred) {
+        state.biosInfo = { name: preferred.name, driveFileId: preferred.id };
+      }
+    }
+
+    // Escaneia ps1/ e snes/ dinamicamente (se você subir mais jogos no futuro, aparecem sozinhos!)
+    const discovered = [];
+    const folderDefs = [
+      { key: "ps1", core: "psx", consoleName: "PlayStation 1", exts: /\.(chd|pbp|iso|bin|img)$/i },
+      { key: "snes", core: "snes", consoleName: "Super Nintendo", exts: /\.(sfc|smc|zip)$/i },
+    ];
+
+    for (const def of folderDefs) {
+      const folder = byNameLower.get(def.key);
+      if (!folder) continue;
+      const roms = await driveList(`'${folder.id}' in parents and trashed=false`);
+      for (const rf of roms) {
+        if (!def.exts.test(rf.name)) continue;
+        const catalogMeta = metaByFileName.get(rf.name.toLowerCase());
+        const fallback = defaultMetaForFile(rf.name, def.core);
+        const stem = rf.name.replace(/\.[^.]+$/, "");
+        const srmName = `${stem}.srm`;
+        const driveSaveId = state.drive.savesByName.get(srmName.toLowerCase()) || null;
+
+        discovered.push({
+          id: `${def.core}-${rf.id}`,
+          title: (catalogMeta && catalogMeta.title) || fallback.title,
+          core: def.core,
+          console: def.consoleName,
+          year: (catalogMeta && catalogMeta.year) || "",
+          genre: (catalogMeta && catalogMeta.genre) || fallback.genre,
+          icon: (catalogMeta && catalogMeta.icon) || fallback.icon,
+          accent: (catalogMeta && catalogMeta.accent) || fallback.accent,
+          fileName: rf.name,
+          sizeBytes: Number(rf.size) || (catalogMeta && catalogMeta.sizeBytes) || 0,
+          source: "gdrive",
+          driveFileId: rf.id,
+          srmName,
+          driveSaveId,
+        });
+      }
+    }
+
+    discovered.sort((a, b) => a.console.localeCompare(b.console) || a.title.localeCompare(b.title));
+
+    state.mode = "gdrive";
+    state.games = discovered;
+    setConnectionStatus(true, `Google Drive (${root.name})`);
+    renderLibrary();
+    showToast(`Google Drive conectado! ${discovered.length} jogos prontos.`);
+  }
+
+  function startGoogleDriveLogin() {
+    const clientId = (state.settings.googleClientId || "").trim();
+    if (!clientId) {
+      openSettingsModal();
+      showToast("Informe seu Google OAuth Client ID para conectar o Drive.", 4500);
+      return;
+    }
+
+    if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+      showToast("Biblioteca do Google ainda carregando. Tente novamente em 2 segundos.");
+      return;
+    }
+
+    state.drive.tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: "https://www.googleapis.com/auth/drive",
+      callback: async (tokenResponse) => {
+        if (tokenResponse.error) {
+          showToast(`Login cancelado ou falhou: ${tokenResponse.error}`, 5000);
+          return;
+        }
+        state.drive.accessToken = tokenResponse.access_token;
+        try {
+          await loadGoogleDriveLibrary();
+        } catch (err) {
+          setConnectionStatus(false, "Erro no Drive");
+          showToast(err.message, 6000);
+        }
+      },
+    });
+
+    state.drive.tokenClient.requestAccessToken({ prompt: "" });
+  }
+
+  async function uploadSaveToDrive(fileName, uint8Bytes) {
+    if (state.mode !== "gdrive" || !state.drive.accessToken || !state.drive.savesFolderId) {
+      return false;
+    }
+
+    const existingId = state.drive.savesByName.get(fileName.toLowerCase());
+    const blob = new Blob([uint8Bytes], { type: "application/octet-stream" });
+
+    if (existingId) {
+      const resp = await fetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=media`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${state.drive.accessToken}`,
+            "Content-Type": "application/octet-stream",
+          },
+          body: blob,
+        }
+      );
+      if (!resp.ok) throw new Error(`Falha ao atualizar save (${resp.status})`);
+      return true;
+    } else {
+      const metadata = {
+        name: fileName,
+        parents: [state.drive.savesFolderId],
+      };
+      const form = new FormData();
+      form.append(
+        "metadata",
+        new Blob([JSON.stringify(metadata)], { type: "application/json" })
+      );
+      form.append("file", blob);
+
+      const resp = await fetch(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${state.drive.accessToken}` },
+          body: form,
+        }
+      );
+      if (!resp.ok) throw new Error(`Falha ao criar save (${resp.status})`);
+      const created = await resp.json();
+      state.drive.savesByName.set(fileName.toLowerCase(), created.id);
+      return true;
+    }
+  }
+
+  // ==================== Download com Progresso (em RAM) ====================
+
+  async function fetchBlobWithProgress(url, headers, expectedSize, title) {
+    state.abortController = new AbortController();
+    el.dlTitle.textContent = `Carregando ${title}...`;
+    el.dlFill.style.width = "0%";
+    el.dlBytes.textContent = `0 MB / ${formatBytes(expectedSize)}`;
+    el.dlPercent.textContent = "0%";
+    el.downloadOverlay.classList.remove("hidden");
+
+    try {
+      const resp = await fetch(url, {
+        headers: headers || {},
+        signal: state.abortController.signal,
+      });
+      if (!resp.ok) {
+        throw new Error(`Falha ao baixar arquivo (HTTP ${resp.status})`);
+      }
+
+      const contentLength = Number(resp.headers.get("content-length")) || expectedSize || 0;
+      if (!resp.body || !resp.body.getReader) {
+        const blob = await resp.blob();
+        return blob;
+      }
+
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let received = 0;
+      const startedAt = performance.now();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+
+        const pct = contentLength > 0 ? Math.min(100, Math.round((received / contentLength) * 100)) : 0;
+        const elapsedSec = Math.max(0.2, (performance.now() - startedAt) / 1000);
+        const speedMBs = received / (1024 * 1024) / elapsedSec;
+
+        el.dlFill.style.width = `${pct}%`;
+        el.dlBytes.textContent =
+          contentLength > 0
+            ? `${formatBytes(received)} / ${formatBytes(contentLength)} (${speedMBs.toFixed(1)} MB/s)`
+            : `${formatBytes(received)} (${speedMBs.toFixed(1)} MB/s)`;
+        el.dlPercent.textContent = contentLength > 0 ? `${pct}%` : "...";
+      }
+
+      return new Blob(chunks);
+    } finally {
+      el.downloadOverlay.classList.add("hidden");
+      state.abortController = null;
+    }
+  }
+
+  async function fetchArrayBufferOptional(url, headers) {
+    try {
+      const resp = await fetch(url, { headers: headers || {} });
+      if (!resp.ok) return null;
+      return await resp.arrayBuffer();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ==================== Inicialização do Emulador ====================
+
+  async function launchGame(game) {
+    const objectUrls = [];
+    let gameUrl = "";
+    let biosUrl = null;
+    let initialSrmBytes = null;
+
+    try {
+      const authHeaders =
+        game.source === "gdrive"
+          ? { Authorization: `Bearer ${state.drive.accessToken}` }
+          : {};
+
+      if (game.source === "file" && game.localFile) {
+        gameUrl = URL.createObjectURL(game.localFile);
+        objectUrls.push(gameUrl);
+      } else if (game.source === "gdrive") {
+        const romUrl = `https://www.googleapis.com/drive/v3/files/${game.driveFileId}?alt=media`;
+        const blob = await fetchBlobWithProgress(romUrl, authHeaders, game.sizeBytes, game.title);
+        gameUrl = URL.createObjectURL(blob);
+        objectUrls.push(gameUrl);
+
+        // Save .srm do Google Drive
+        const saveId = game.driveSaveId || state.drive.savesByName.get((game.srmName || "").toLowerCase());
+        if (saveId) {
+          initialSrmBytes = await fetchArrayBufferOptional(
+            `https://www.googleapis.com/drive/v3/files/${saveId}?alt=media`,
+            authHeaders
+          );
+        }
+
+        // BIOS de PS1 do Google Drive (se houver)
+        if (game.core === "psx" && state.biosInfo && state.biosInfo.driveFileId) {
+          const biosBuf = await fetchArrayBufferOptional(
+            `https://www.googleapis.com/drive/v3/files/${state.biosInfo.driveFileId}?alt=media`,
+            authHeaders
+          );
+          if (biosBuf) {
+            biosUrl = URL.createObjectURL(new Blob([biosBuf]));
+            objectUrls.push(biosUrl);
+          }
+        }
+      } else {
+        // Modo Local ou URL Direta / Cloudflare R2
+        const blob = await fetchBlobWithProgress(game.url, {}, game.sizeBytes, game.title);
+        gameUrl = URL.createObjectURL(blob);
+        objectUrls.push(gameUrl);
+
+        if (game.saveUrl) {
+          initialSrmBytes = await fetchArrayBufferOptional(game.saveUrl);
+        }
+        if (game.core === "psx" && state.biosInfo && state.biosInfo.url) {
+          biosUrl = state.biosInfo.url;
+        }
+      }
+
+      // Configura sessão ativa
+      state.activeSession = {
+        game,
+        objectUrls,
+        srmName: game.srmName || `${prettyTitleFromFilename(game.fileName)}.srm`,
+        saveSyncDebounce: null,
+      };
+
+      el.playerConsoleBadge.textContent = game.core === "psx" ? "PS1" : "SNES";
+      el.playerConsoleBadge.className = `console-badge ${game.core}`;
+      el.playerTitle.textContent = game.title;
+      el.playerStatus.textContent = initialSrmBytes
+        ? "Iniciando com seu save..."
+        : "Iniciando emulador...";
+      el.btnSyncSave.textContent =
+        state.mode === "gdrive" ? "Salvar na Nuvem (.srm)" : "Baixar Save (.srm)";
+
+      window.__ARCADE_LAUNCH__ = {
+        core: game.core,
+        gameUrl,
+        gameName: game.fileName,
+        biosUrl,
+        initialSrmBytes,
+        emulatorCdn: DEFAULT_CFG.emulatorCdn,
+        language: DEFAULT_CFG.language,
+        onStatus: (text) => {
+          el.playerStatus.textContent = text;
+        },
+        onSrmSave: (bytes) => {
+          if (state.mode !== "gdrive") return;
+          clearTimeout(state.activeSession.saveSyncDebounce);
+          state.activeSession.saveSyncDebounce = setTimeout(async () => {
+            try {
+              el.playerStatus.textContent = "Sincronizando save no Drive...";
+              await uploadSaveToDrive(state.activeSession.srmName, bytes);
+              el.playerStatus.textContent = "Save sincronizado no Google Drive";
+              game.driveSaveId = state.drive.savesByName.get(state.activeSession.srmName.toLowerCase());
+            } catch (err) {
+              console.warn(err);
+              el.playerStatus.textContent = "Falha ao sincronizar save";
+            }
+          }, 1200);
+        },
+        onStateSave: async (bytes) => {
+          if (state.mode !== "gdrive") return;
+          try {
+            const stateName = state.activeSession.srmName.replace(/\.srm$/i, ".state");
+            el.playerStatus.textContent = "Salvando Save State no Drive...";
+            await uploadSaveToDrive(stateName, bytes);
+            el.playerStatus.textContent = "Save State salvo no Google Drive";
+          } catch (err) {
+            console.warn(err);
+          }
+        },
+      };
+
+      el.playerOverlay.classList.remove("hidden");
+      el.playerFrame.src = `./player.html?t=${Date.now()}`;
+    } catch (err) {
+      objectUrls.forEach((u) => URL.revokeObjectURL(u));
+      if (err.name === "AbortError") {
+        showToast("Download cancelado.");
+      } else {
+        showToast(`Erro ao iniciar jogo: ${err.message}`, 6000);
+      }
+    }
+  }
+
+  async function exportOrSyncCurrentSave(silent = false) {
+    if (!state.activeSession) return;
+    try {
+      const fn =
+        el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_EXPORT_SRM__;
+      const bytes = fn ? fn() : null;
+      if (!bytes || !bytes.length) {
+        if (!silent) showToast("Nenhum save .srm gerado ainda neste jogo.");
+        return;
+      }
+
+      if (state.mode === "gdrive") {
+        el.playerStatus.textContent = "Enviando save para o Drive...";
+        await uploadSaveToDrive(state.activeSession.srmName, bytes);
+        el.playerStatus.textContent = "Save salvo no Google Drive!";
+        if (!silent) showToast("Save sincronizado com seu Google Drive!");
+      } else if (!silent) {
+        const blob = new Blob([bytes], { type: "application/octet-stream" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = state.activeSession.srmName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        showToast(`Arquivo ${state.activeSession.srmName} baixado!`);
+      }
+    } catch (err) {
+      if (!silent) showToast(`Erro ao salvar: ${err.message}`, 5000);
+    }
+  }
+
+  async function closePlayer() {
+    if (state.mode === "gdrive" && state.activeSession) {
+      await exportOrSyncCurrentSave(true);
+    }
+    el.playerFrame.src = "about:blank";
+    el.playerOverlay.classList.add("hidden");
+
+    if (state.activeSession) {
+      clearTimeout(state.activeSession.saveSyncDebounce);
+      state.activeSession.objectUrls.forEach((u) => URL.revokeObjectURL(u));
+      state.activeSession = null;
+    }
+    window.__ARCADE_LAUNCH__ = null;
+
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    renderLibrary();
+  }
+
+  // ==================== Abrir ROM Local (Drag & Drop) ====================
+
+  function playLocalFile(file) {
+    if (!file) return;
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    let core = null;
+    if (["sfc", "smc"].includes(ext)) core = "snes";
+    else if (["chd", "pbp", "iso", "bin", "img"].includes(ext)) core = "psx";
+    else {
+      showToast("Formato não reconhecido. Use .sfc/.smc (SNES) ou .chd/.pbp/.iso/.bin (PS1).", 5000);
+      return;
+    }
+
+    const meta = defaultMetaForFile(file.name, core);
+    launchGame({
+      id: `local-${Date.now()}`,
+      title: meta.title,
+      core,
+      console: core === "psx" ? "PlayStation 1" : "Super Nintendo",
+      fileName: file.name,
+      sizeBytes: file.size,
+      source: "file",
+      localFile: file,
+      srmName: `${file.name.replace(/\.[^.]+$/, "")}.srm`,
+    });
+  }
+
+  // ==================== Modais & Eventos ====================
+
+  function openSettingsModal() {
+    el.cfgClientId.value = state.settings.googleClientId || "";
+    el.cfgDriveFolder.value = state.settings.driveFolderName || "Videogames";
+    el.cfgCloudUrl.value = state.settings.cloudBaseUrl || "";
+    el.settingsOverlay.classList.remove("hidden");
+  }
+
+  function closeSettingsModal() {
+    el.settingsOverlay.classList.add("hidden");
+  }
+
+  el.btnConnectDrive.addEventListener("click", startGoogleDriveLogin);
+  el.btnHeroDrive.addEventListener("click", startGoogleDriveLogin);
+  el.btnSettings.addEventListener("click", openSettingsModal);
+  el.btnHeroSettings.addEventListener("click", openSettingsModal);
+  el.btnEmptySettings.addEventListener("click", openSettingsModal);
+  el.btnSettingsClose.addEventListener("click", closeSettingsModal);
+
+  el.btnSaveSettings.addEventListener("click", () => {
+    saveSettings({
+      googleClientId: el.cfgClientId.value.trim(),
+      driveFolderName: el.cfgDriveFolder.value.trim() || "Videogames",
+      cloudBaseUrl: el.cfgCloudUrl.value.trim(),
+    });
+    closeSettingsModal();
+    startGoogleDriveLogin();
+  });
+
+  el.btnUseCloudUrl.addEventListener("click", async () => {
+    const url = el.cfgCloudUrl.value.trim();
+    if (!url) {
+      showToast("Informe uma URL base válida (ex: https://pub-xxx.r2.dev).");
+      return;
+    }
+    saveSettings({
+      googleClientId: el.cfgClientId.value.trim(),
+      driveFolderName: el.cfgDriveFolder.value.trim() || "Videogames",
+      cloudBaseUrl: url,
+    });
+    closeSettingsModal();
+    try {
+      await connectHttpLibrary(url, "Nuvem (URL Direta)", "cloud-url");
+      showToast("Biblioteca conectada via URL!");
+    } catch (err) {
+      showToast(`Erro ao conectar URL: ${err.message}`, 6000);
+    }
+  });
+
+  el.btnHelp.addEventListener("click", () => el.helpOverlay.classList.remove("hidden"));
+  el.btnHelpClose.addEventListener("click", () => el.helpOverlay.classList.add("hidden"));
+
+  el.btnDlCancel.addEventListener("click", () => {
+    if (state.abortController) state.abortController.abort();
+  });
+
+  el.btnSyncSave.addEventListener("click", () => exportOrSyncCurrentSave(false));
+  el.btnClosePlayer.addEventListener("click", closePlayer);
+  el.btnFullscreen.addEventListener("click", () => {
+    if (!document.fullscreenElement) {
+      el.playerOverlay.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  });
+
+  el.filterPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      el.filterPills.forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      state.filter = pill.dataset.filter;
+      renderLibrary();
+    });
+  });
+
+  el.searchInput.addEventListener("input", () => {
+    state.search = el.searchInput.value;
+    renderLibrary();
+  });
+
+  // Drag & Drop
+  ["dragenter", "dragover"].forEach((ev) => {
+    el.dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.dropzone.classList.add("dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((ev) => {
+    el.dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.dropzone.classList.remove("dragover");
+    });
+  });
+  el.dropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) playLocalFile(file);
+  });
+  el.localRomInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) playLocalFile(file);
+    e.target.value = "";
+  });
+
+  // ==================== Inicialização Automática ====================
+
+  async function init() {
+    // 1. Tenta detectar Modo Local (quando iniciado via ./iniciar-local.sh)
+    try {
+      await connectHttpLibrary("./roms", "Servidor Local (Teste)", "local");
+      return;
+    } catch (_) {
+      // Não está rodando com ./roms local — tenta URL da nuvem configurada
+    }
+
+    // 2. Se houver cloudBaseUrl configurada (ex: Cloudflare R2), conecta automaticamente
+    if (state.settings.cloudBaseUrl) {
+      try {
+        await connectHttpLibrary(state.settings.cloudBaseUrl, "Nuvem (URL Direta)", "cloud-url");
+        return;
+      } catch (err) {
+        console.warn("Falha ao conectar cloudBaseUrl:", err);
+      }
+    }
+
+    // 3. Aguarda conexão com Google Drive ou configuração manual
+    setConnectionStatus(false, "Pronto para conectar");
+    renderLibrary();
+  }
+
+  init();
+})();

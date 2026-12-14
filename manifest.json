@@ -1,0 +1,16 @@
+{
+  "name": "Cloud Arcade — SNES & PS1",
+  "short_name": "Cloud Arcade",
+  "description": "Sua biblioteca pessoal de Super Nintendo e PlayStation 1 direto no navegador.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0e17",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23131829'/%3E%3Crect x='18' y='38' width='92' height='52' rx='24' fill='%236366f1'/%3E%3Crect x='34' y='58' width='22' height='8' rx='2' fill='%23ffffff'/%3E%3Crect x='41' y='51' width='8' height='22' rx='2' fill='%23ffffff'/%3E%3Ccircle cx='82' cy='58' r='5' fill='%23f43f5e'/%3E%3Ccircle cx='94' cy='66' r='5' fill='%2338bdf8'/%3E%3Ccircle cx='82' cy='74' r='5' fill='%2322c55e'/%3E%3Ccircle cx='70' cy='66' r='5' fill='%23facc15'/%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

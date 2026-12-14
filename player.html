@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Player — Cloud Arcade</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070d;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #game {
+      width: 100%;
+      height: 100%;
+    }
+    #boot-msg {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: #05070d;
+      z-index: 10;
+      text-align: center;
+      padding: 24px;
+    }
+    #boot-msg.hidden { display: none; }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(99, 102, 241, 0.25);
+      border-top-color: #818cf8;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="boot-msg">
+    <div class="spinner"></div>
+    <div id="boot-text">Inicializando núcleo do emulador...</div>
+  </div>
+  <div id="game"></div>
+
+  <script>
+    (function () {
+      const launch = window.parent && window.parent.__ARCADE_LAUNCH__;
+      const bootMsg = document.getElementById("boot-msg");
+      const bootText = document.getElementById("boot-text");
+
+      if (!launch) {
+        bootText.textContent = "Nenhum jogo selecionado. Volte para a biblioteca.";
+        return;
+      }
+
+      const cdn = launch.emulatorCdn || "https://cdn.emulatorjs.org/stable/data/";
+
+      window.EJS_player = "#game";
+      window.EJS_core = launch.core; // "snes" ou "psx"
+      window.EJS_gameUrl = launch.gameUrl;
+      window.EJS_gameName = launch.gameName || "game";
+      window.EJS_pathtodata = cdn;
+      window.EJS_language = launch.language || "pt-BR";
+      window.EJS_startOnLoaded = true;
+      window.EJS_color = "#6366f1";
+      window.EJS_backgroundBlur = true;
+
+      if (launch.biosUrl) {
+        window.EJS_biosUrl = launch.biosUrl;
+      }
+      if (launch.stateUrl) {
+        window.EJS_loadStateURL = launch.stateUrl;
+      }
+
+      window.EJS_ready = function () {
+        bootMsg.classList.add("hidden");
+        if (launch.onStatus) launch.onStatus("Emulador pronto");
+      };
+
+      window.EJS_onGameStart = function () {
+        bootMsg.classList.add("hidden");
+        if (launch.onStatus) launch.onStatus("Jogando");
+
+        // Injeta save .srm inicial vindo do Google Drive ou pasta local
+        if (launch.initialSrmBytes && window.EJS_emulator && window.EJS_emulator.gameManager) {
+          try {
+            const gm = window.EJS_emulator.gameManager;
+            const savePath = gm.getSaveFilePath && gm.getSaveFilePath();
+            if (savePath && gm.FS) {
+              const dir = savePath.substring(0, savePath.lastIndexOf("/"));
+              try { gm.FS.mkdirTree(dir); } catch (_) {}
+              gm.FS.writeFile(savePath, new Uint8Array(launch.initialSrmBytes));
+              if (typeof gm.loadSaveFiles === "function") {
+                gm.loadSaveFiles();
+              }
+              if (launch.onStatus) launch.onStatus("Save carregado da nuvem");
+            }
+          } catch (err) {
+            console.warn("Não foi possível injetar o .srm automaticamente:", err);
+          }
+        }
+      };
+
+      window.EJS_onSaveUpdate = function (saveEvent) {
+        if (launch.onSrmSave && saveEvent) {
+          const bytes = saveEvent.save || saveEvent;
+          if (bytes && bytes.byteLength) {
+            launch.onSrmSave(new Uint8Array(bytes));
+          }
+        }
+      };
+
+      window.EJS_onSaveState = function (stateEvent) {
+        if (launch.onStateSave && stateEvent) {
+          const stateBytes = stateEvent.state || (Array.isArray(stateEvent) ? stateEvent[1] : null);
+          if (stateBytes) {
+            launch.onStateSave(new Uint8Array(stateBytes));
+          }
+        }
+      };
+
+      // Permite que a janela pai force leitura do save .srm atual antes de fechar
+      window.__ARCADE_EXPORT_SRM__ = function () {
+        try {
+          const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+          if (!gm) return null;
+          if (typeof gm.saveSaveFiles === "function") gm.saveSaveFiles();
+          const savePath = gm.getSaveFilePath && gm.getSaveFilePath();
+          if (savePath && gm.FS && gm.FS.analyzePath(savePath).exists) {
+            return gm.FS.readFile(savePath);
+          }
+        } catch (err) {
+          console.warn("Falha ao exportar SRM:", err);
+        }
+        return null;
+      };
+
+      const script = document.createElement("script");
+      script.src = cdn + "loader.js";
+      script.onerror = function () {
+        bootText.textContent = "Erro ao carregar EmulatorJS da CDN. Verifique sua conexão com a internet.";
+      };
+      document.body.appendChild(script);
+    })();
+  </script>
+</body>
+</html>
