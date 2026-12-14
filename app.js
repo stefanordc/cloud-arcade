@@ -14,6 +14,7 @@
       name: "PlayStation 1",
       uploadFolder: "ps1",
       driveFolders: ["ps1", "playstation", "psx"],
+      thumbRepo: "Sony_-_PlayStation",
       exts: /\.(chd|pbp|iso|bin|img)$/i,
       icon: "💿",
       accent: ["#0284c7", "#1e293b"],
@@ -23,6 +24,7 @@
       name: "Super Nintendo",
       uploadFolder: "snes",
       driveFolders: ["snes", "super nintendo"],
+      thumbRepo: "Nintendo_-_Super_Nintendo_Entertainment_System",
       exts: /\.(sfc|smc|zip)$/i,
       icon: "🕹️",
       accent: ["#7c3aed", "#1e1b4b"],
@@ -32,6 +34,7 @@
       name: "Game Boy Advance",
       uploadFolder: "gba",
       driveFolders: ["gba", "gameboy advanced", "gameboy advance"],
+      thumbRepo: "Nintendo_-_Game_Boy_Advance",
       exts: /\.(gba|zip)$/i,
       icon: "👾",
       accent: ["#db2777", "#312e81"],
@@ -41,6 +44,7 @@
       name: "Master System",
       uploadFolder: "sms",
       driveFolders: ["sms", "master system", "mastersystem"],
+      thumbRepo: "Sega_-_Master_System_-_Mark_III",
       exts: /\.(sms|zip)$/i,
       icon: "🎯",
       accent: ["#0d9488", "#1e3a8a"],
@@ -48,27 +52,92 @@
   };
 
   const BUILTIN_META = {
-    "crash bandicoot (usa).chd": { title: "Crash Bandicoot", year: 1996, genre: "Plataforma", accent: ["#f97316", "#b91c1c"], icon: "🦊" },
-    "ctr - crash team racing (usa).chd": { title: "Crash Team Racing", year: 1999, genre: "Corrida / Kart", accent: ["#f59e0b", "#7c2d12"], icon: "🏎️" },
-    "gran turismo 2 (usa) (arcade mode) (rev 1).chd": { title: "Gran Turismo 2 (Arcade)", year: 1999, genre: "Corrida / Simulação", accent: ["#0284c7", "#1e3a8a"], icon: "🏁" },
-    "jackie chan stuntmaster (usa).chd": { title: "Jackie Chan Stuntmaster", year: 2000, genre: "Ação / Luta", accent: ["#eab308", "#991b1b"], icon: "🥋" },
-    "medal of honor (usa).chd": { title: "Medal of Honor", year: 1999, genre: "Tiro / FPS", accent: ["#4d7c0f", "#1e293b"], icon: "🎖️" },
-    "resident evil 3 - nemesis (usa).chd": { title: "Resident Evil 3: Nemesis", year: 1999, genre: "Survival Horror", accent: ["#991b1b", "#18181b"], icon: "☣️" },
-    "castlevania - symphony of the night (usa).chd": { title: "Castlevania: Symphony of the Night", year: 1997, genre: "Ação / Metroidvania", accent: ["#581c87", "#0f172a"], icon: "🦇" },
-    "tony hawk's pro skater 2 (usa).chd": { title: "Tony Hawk's Pro Skater 2", year: 2000, genre: "Esporte / Skate", accent: ["#ea580c", "#1e293b"], icon: "🛹" },
-    "donkey kong country (u) (v1.2) [!].smc": { title: "Donkey Kong Country", year: 1994, genre: "Plataforma", accent: ["#15803d", "#713f12"], icon: "🦍" },
-    "legend of zelda, the - a link to the past (usa).sfc": { title: "The Legend of Zelda: A Link to the Past", year: 1991, genre: "Aventura / RPG", accent: ["#ca8a04", "#065f46"], icon: "🗡️" },
-    "super mario kart (usa).sfc": { title: "Super Mario Kart", year: 1992, genre: "Corrida / Kart", accent: ["#dc2626", "#1d4ed8"], icon: "🏆" },
-    "super mario world (u) [!].smc": { title: "Super Mario World", year: 1990, genre: "Plataforma", accent: ["#2563eb", "#16a34a"], icon: "⭐" },
-    "aladdin (usa).sfc": { title: "Disney's Aladdin", year: 1993, genre: "Plataforma / Ação", accent: ["#7e22ce", "#d97706"], icon: "🪔" },
-    "contra iii - the alien wars (usa).sfc": { title: "Contra III: The Alien Wars", year: 1992, genre: "Ação / Run & Gun", accent: ["#b91c1c", "#1e293b"], icon: "🔥" },
-    "street fighter ii turbo (v1.0) (e) [!].smc": { title: "Street Fighter II Turbo", year: 1993, genre: "Luta", accent: ["#ea580c", "#1d4ed8"], icon: "🥊" },
-    "street racer (usa).sfc": { title: "Street Racer", year: 1994, genre: "Corrida / Kart", accent: ["#0ea5e9", "#be123c"], icon: "🚗" },
-    "super bomberman 5 gold cartridge (j) [!].smc": { title: "Super Bomberman 5", year: 1997, genre: "Ação / Arcade", accent: ["#f59e0b", "#1d4ed8"], icon: "💣" },
-    "top gear (usa).sfc": { title: "Top Gear", year: 1992, genre: "Corrida", accent: ["#e11d48", "#0f172a"], icon: "🏎️" },
-    "pokemon - firered version (usa, europe) (rev 1).gba": { title: "Pokémon FireRed", year: 2004, genre: "RPG / Aventura", accent: ["#dc2626", "#f97316"], icon: "🔥" },
-    "geraldinho (brazil).sms": { title: "Geraldinho", year: 1994, genre: "Plataforma", accent: ["#0d9488", "#1e3a8a"], icon: "🕹️" },
+    "crash bandicoot (usa).chd": { title: "Crash Bandicoot", year: 1996, genre: "Plataforma", accent: ["#f97316", "#b91c1c"], icon: "🦊", cover: "Crash Bandicoot (USA)" },
+    "ctr - crash team racing (usa).chd": { title: "Crash Team Racing", year: 1999, genre: "Corrida / Kart", accent: ["#f59e0b", "#7c2d12"], icon: "🏎️", cover: "CTR - Crash Team Racing (USA)" },
+    "gran turismo 2 (usa) (arcade mode) (rev 1).chd": { title: "Gran Turismo 2 (Arcade)", year: 1999, genre: "Corrida / Simulação", accent: ["#0284c7", "#1e3a8a"], icon: "🏁", cover: "Gran Turismo 2 (USA) (Arcade Mode) (Rev 1)" },
+    "jackie chan stuntmaster (usa).chd": { title: "Jackie Chan Stuntmaster", year: 2000, genre: "Ação / Luta", accent: ["#eab308", "#991b1b"], icon: "🥋", cover: "Jackie Chan Stuntmaster (USA)" },
+    "medal of honor (usa).chd": { title: "Medal of Honor", year: 1999, genre: "Tiro / FPS", accent: ["#4d7c0f", "#1e293b"], icon: "🎖️", cover: "Medal of Honor (USA)" },
+    "resident evil 3 - nemesis (usa).chd": { title: "Resident Evil 3: Nemesis", year: 1999, genre: "Survival Horror", accent: ["#991b1b", "#18181b"], icon: "☣️", cover: "Resident Evil 3 - Nemesis (USA)" },
+    "castlevania - symphony of the night (usa).chd": { title: "Castlevania: Symphony of the Night", year: 1997, genre: "Ação / Metroidvania", accent: ["#581c87", "#0f172a"], icon: "🦇", cover: "Castlevania - Symphony of the Night (USA)" },
+    "tony hawk's pro skater 2 (usa).chd": { title: "Tony Hawk's Pro Skater 2", year: 2000, genre: "Esporte / Skate", accent: ["#ea580c", "#1e293b"], icon: "🛹", cover: "Tony Hawk's Pro Skater 2 (USA)" },
+    "donkey kong country (u) (v1.2) [!].smc": { title: "Donkey Kong Country", year: 1994, genre: "Plataforma", accent: ["#15803d", "#713f12"], icon: "🦍", cover: "Donkey Kong Country (USA)" },
+    "legend of zelda, the - a link to the past (usa).sfc": { title: "The Legend of Zelda: A Link to the Past", year: 1991, genre: "Aventura / RPG", accent: ["#ca8a04", "#065f46"], icon: "🗡️", cover: "Legend of Zelda, The - A Link to the Past (USA)" },
+    "super mario kart (usa).sfc": { title: "Super Mario Kart", year: 1992, genre: "Corrida / Kart", accent: ["#dc2626", "#1d4ed8"], icon: "🏆", cover: "Super Mario Kart (USA)" },
+    "super mario world (u) [!].smc": { title: "Super Mario World", year: 1990, genre: "Plataforma", accent: ["#2563eb", "#16a34a"], icon: "⭐", cover: "Super Mario World (USA)" },
+    "aladdin (usa).sfc": { title: "Disney's Aladdin", year: 1993, genre: "Plataforma / Ação", accent: ["#7e22ce", "#d97706"], icon: "🪔", cover: "Aladdin (USA)" },
+    "contra iii - the alien wars (usa).sfc": { title: "Contra III: The Alien Wars", year: 1992, genre: "Ação / Run & Gun", accent: ["#b91c1c", "#1e293b"], icon: "🔥", cover: "Contra III - The Alien Wars (USA)" },
+    "street fighter ii turbo (v1.0) (e) [!].smc": { title: "Street Fighter II Turbo", year: 1993, genre: "Luta", accent: ["#ea580c", "#1d4ed8"], icon: "🥊", cover: "Street Fighter II Turbo (USA)" },
+    "street racer (usa).sfc": { title: "Street Racer", year: 1994, genre: "Corrida / Kart", accent: ["#0ea5e9", "#be123c"], icon: "🚗", cover: "Street Racer (USA)" },
+    "super bomberman 5 gold cartridge (j) [!].smc": { title: "Super Bomberman 5", year: 1997, genre: "Ação / Arcade", accent: ["#f59e0b", "#1d4ed8"], icon: "💣", cover: "Super Bomberman 5 (Japan)" },
+    "top gear (usa).sfc": { title: "Top Gear", year: 1992, genre: "Corrida", accent: ["#e11d48", "#0f172a"], icon: "🏎️", cover: "Top Gear (USA)" },
+    "pokemon - firered version (usa, europe) (rev 1).gba": { title: "Pokémon FireRed", year: 2004, genre: "RPG / Aventura", accent: ["#dc2626", "#f97316"], icon: "🔥", cover: "Pokemon - FireRed Version (USA, Europe) (Rev 1)" },
+    "geraldinho (brazil).sms": { title: "Geraldinho", year: 1994, genre: "Plataforma", accent: ["#0d9488", "#1e3a8a"], icon: "🕹️", cover: "Geraldinho (Brazil) (En)" },
   };
+
+  function libretroThumbUrl(core, coverName) {
+    const repo = CONSOLES[core] && CONSOLES[core].thumbRepo;
+    if (!repo || !coverName) return null;
+    const safe = coverName.replace(/[&*/:`<>?\\|"]/g, "_").trim();
+    return `https://raw.githubusercontent.com/libretro-thumbnails/${repo}/master/Named_Boxarts/${encodeURIComponent(safe)}.png`;
+  }
+
+  function getBoxartUrls(game) {
+    const urls = [];
+    const pushName = (name) => {
+      const u = libretroThumbUrl(game.core, name);
+      if (u && !urls.includes(u)) urls.push(u);
+    };
+
+    const builtin = BUILTIN_META[(game.fileName || "").toLowerCase()];
+    if (game.coverUrl) urls.push(game.coverUrl);
+    if (game.cover) pushName(game.cover);
+    if (builtin && builtin.cover) pushName(builtin.cover);
+
+    const stem = (game.fileName || "").replace(/\.[^.]+$/, "").trim();
+    if (stem) {
+      pushName(stem);
+      // Normalizações comuns de ROMs para nomes No-Intro/Redump do libretro-thumbnails
+      const normalized = stem
+        .replace(/\s*\(U\)\b/gi, " (USA)")
+        .replace(/\s*\(E\)\b/gi, " (Europe)")
+        .replace(/\s*\(J\)\b/gi, " (Japan)")
+        .replace(/\s*\(UE\)\b/gi, " (USA, Europe)")
+        .replace(/\s*\[[^\]]*\]/g, "")
+        .replace(/\s*\(V\d+(?:\.\d+)*\)/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (normalized && normalized !== stem) pushName(normalized);
+      if (/\(Brazil\)$/i.test(normalized)) pushName(`${normalized} (En)`);
+    }
+
+    const clean = prettyTitleFromFilename(game.fileName || game.title || "");
+    if (clean) {
+      pushName(`${clean} (USA)`);
+      pushName(`${clean} (USA, Europe)`);
+      pushName(`${clean} (Europe)`);
+      pushName(`${clean} (Brazil) (En)`);
+      pushName(`${clean} (Japan)`);
+    }
+    return urls;
+  }
+
+  function attachCoverImage(imgEl, containerEl, urls) {
+    if (!imgEl || !urls || !urls.length) return;
+    let idx = 0;
+    imgEl.onload = () => {
+      imgEl.classList.add("loaded");
+      if (containerEl) containerEl.classList.add("has-art");
+    };
+    imgEl.onerror = () => {
+      idx++;
+      if (idx < urls.length) {
+        imgEl.src = urls[idx];
+      } else {
+        imgEl.remove();
+      }
+    };
+    imgEl.src = urls[0];
+  }
 
   function consoleInfo(core) {
     return CONSOLES[core] || { short: core.toUpperCase(), name: core, icon: "🎮", accent: ["#4f46e5", "#0f172a"] };
@@ -445,7 +514,8 @@
       card.tabIndex = 0;
       card.innerHTML = `
         <div class="recent-thumb" style="background: linear-gradient(135deg, ${c1}, ${c2});" aria-hidden="true">
-          ${icon}
+          <span>${icon}</span>
+          <img class="recent-thumb-img" alt="" loading="lazy" decoding="async" />
         </div>
         <div class="recent-body">
           <div class="recent-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
@@ -456,6 +526,12 @@
         </div>
         <button class="btn-remove-recent" type="button" title="Remover dos jogados por último" aria-label="Remover ${escapeHtml(title)}">✕</button>
       `;
+
+      attachCoverImage(
+        card.querySelector(".recent-thumb-img"),
+        card.querySelector(".recent-thumb"),
+        getBoxartUrls(liveGame || item)
+      );
 
       const removeBtn = card.querySelector(".btn-remove-recent");
       removeBtn.addEventListener("click", (e) => {
@@ -597,6 +673,7 @@
 
       card.innerHTML = `
         <div class="game-cover" style="background: linear-gradient(135deg, ${c1}, ${c2});">
+          <img class="game-cover-img" alt="Capa de ${escapeHtml(game.title)}" loading="lazy" decoding="async" />
           <div class="cover-pattern" aria-hidden="true">${game.icon || "🎮"}</div>
           <div class="cover-top">
             <span class="console-badge ${game.core}">${consoleInfo(game.core).short}</span>
@@ -612,6 +689,12 @@
           <span class="play-chip">▶ Jogar</span>
         </div>
       `;
+
+      attachCoverImage(
+        card.querySelector(".game-cover-img"),
+        card.querySelector(".game-cover"),
+        getBoxartUrls(game)
+      );
 
       card.addEventListener("click", () => launchGame(game));
       card.addEventListener("keydown", (e) => {
