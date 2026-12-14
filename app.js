@@ -3,6 +3,8 @@
 
   const STORAGE_KEY = "cloud_arcade_settings_v1";
   const RECENT_STORAGE_KEY = "cloud_arcade_recent_v1";
+  const DRIVE_TOKEN_KEY = "cloud_arcade_drive_token_v1";
+  const DRIVE_CATALOG_CACHE_KEY = "cloud_arcade_drive_catalog_v1";
   const RECENT_DRIVE_FILE = "history.json";
   const MAX_RECENT_ITEMS = 20;
   const DEFAULT_CFG = Object.assign(
@@ -29,10 +31,15 @@
     biosInfo: null, // { name, url?, driveFileId? }
     drive: {
       accessToken: null,
+      expiresAt: 0,
+      userEmail: "",
       tokenClient: null,
       rootFolderId: null,
+      rootFolderName: "",
       savesFolderId: null,
       savesByName: new Map(), // filename -> fileId
+      needsReconnect: false,
+      pendingGameAfterLogin: null,
     },
     activeSession: null, // { game, objectUrls: [], currentSrmName }
     abortController: null,
@@ -120,6 +127,77 @@
   function saveSettings(next) {
     state.settings = Object.assign({}, state.settings, next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+  }
+
+  function loadSavedDriveToken() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DRIVE_TOKEN_KEY) || "null");
+      if (!saved || !saved.accessToken) return null;
+      return saved;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveDriveToken(accessToken, expiresInSec, userEmail) {
+    const expiresAt = Date.now() + Math.max(60, Number(expiresInSec) || 3500) * 1000;
+    state.drive.accessToken = accessToken;
+    state.drive.expiresAt = expiresAt;
+    state.drive.needsReconnect = false;
+    if (userEmail) state.drive.userEmail = userEmail;
+    try {
+      localStorage.setItem(
+        DRIVE_TOKEN_KEY,
+        JSON.stringify({
+          accessToken,
+          expiresAt,
+          userEmail: state.drive.userEmail || "",
+        })
+      );
+    } catch (_) {}
+  }
+
+  function clearSavedDriveToken(keepEmail = true) {
+    const email = keepEmail ? state.drive.userEmail : "";
+    state.drive.accessToken = null;
+    state.drive.expiresAt = 0;
+    try {
+      if (email) {
+        localStorage.setItem(DRIVE_TOKEN_KEY, JSON.stringify({ accessToken: "", expiresAt: 0, userEmail: email }));
+      } else {
+        localStorage.removeItem(DRIVE_TOKEN_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function hasValidDriveToken() {
+    return Boolean(state.drive.accessToken && Date.now() < state.drive.expiresAt - 90_000);
+  }
+
+  function saveDriveCatalogCache() {
+    try {
+      localStorage.setItem(
+        DRIVE_CATALOG_CACHE_KEY,
+        JSON.stringify({
+          folderName: state.drive.rootFolderName || state.settings.driveFolderName || "Videogames",
+          rootFolderId: state.drive.rootFolderId,
+          savesFolderId: state.drive.savesFolderId,
+          biosInfo: state.biosInfo,
+          games: state.games,
+          savedAt: Date.now(),
+        })
+      );
+    } catch (_) {}
+  }
+
+  function loadDriveCatalogCache() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(DRIVE_CATALOG_CACHE_KEY) || "null");
+      if (!parsed || !Array.isArray(parsed.games) || parsed.games.length === 0) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
   }
 
   function recentKey(item) {
@@ -516,7 +594,8 @@
     );
     const resp = await fetch(url, Object.assign({}, opts, { headers }));
     if (resp.status === 401) {
-      state.drive.accessToken = null;
+      clearSavedDriveToken(true);
+      state.drive.needsReconnect = true;
       throw new Error("Sessão do Google Drive expirou. Clique em Conectar Google Drive novamente.");
     }
     if (!resp.ok) {
@@ -670,44 +749,85 @@
 
     state.mode = "gdrive";
     state.games = discovered;
+    state.drive.rootFolderName = root.name;
+    state.drive.needsReconnect = false;
+
+    // Descobre e-mail da conta para facilitar futuras reconexões automáticas (login_hint)
+    if (!state.drive.userEmail) {
+      try {
+        const about = await driveJson("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)");
+        if (about && about.user && about.user.emailAddress) {
+          saveDriveToken(state.drive.accessToken, Math.floor((state.drive.expiresAt - Date.now()) / 1000), about.user.emailAddress);
+        }
+      } catch (_) {}
+    }
+
     await loadRecentFromDrive();
+    saveDriveCatalogCache();
     setConnectionStatus(true, `Google Drive (${root.name})`);
+    el.btnConnectDrive.textContent = "Atualizar Drive";
     renderRecentGames();
     renderLibrary();
-    showToast(`Google Drive conectado! ${discovered.length} jogos prontos.`);
   }
 
-  function startGoogleDriveLogin() {
+  function startGoogleDriveLogin(opts = {}) {
+    const { silent = false, pendingGame = null } = opts;
     const clientId = (state.settings.googleClientId || "").trim();
     if (!clientId) {
-      openSettingsModal();
-      showToast("Informe seu Google OAuth Client ID para conectar o Drive.", 4500);
+      if (!silent) {
+        openSettingsModal();
+        showToast("Informe seu Google OAuth Client ID para conectar o Drive.", 4500);
+      }
       return;
     }
 
     if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
-      showToast("Biblioteca do Google ainda carregando. Tente novamente em 2 segundos.");
+      if (!silent) {
+        showToast("Biblioteca do Google ainda carregando. Tente novamente em 2 segundos.");
+      }
       return;
     }
 
-    state.drive.tokenClient = window.google.accounts.oauth2.initTokenClient({
+    if (pendingGame) {
+      state.drive.pendingGameAfterLogin = pendingGame;
+    }
+
+    const tokenConfig = {
       client_id: clientId,
       scope: "https://www.googleapis.com/auth/drive",
       callback: async (tokenResponse) => {
         if (tokenResponse.error) {
-          showToast(`Login cancelado ou falhou: ${tokenResponse.error}`, 5000);
+          state.drive.pendingGameAfterLogin = null;
+          if (!silent) {
+            showToast(`Login cancelado ou falhou: ${tokenResponse.error}`, 5000);
+          }
           return;
         }
-        state.drive.accessToken = tokenResponse.access_token;
+        saveDriveToken(tokenResponse.access_token, tokenResponse.expires_in, state.drive.userEmail);
         try {
           await loadGoogleDriveLibrary();
+          const toLaunch = state.drive.pendingGameAfterLogin;
+          state.drive.pendingGameAfterLogin = null;
+          if (toLaunch) {
+            const freshGame =
+              state.games.find((g) => recentKey(g) === recentKey(toLaunch)) || toLaunch;
+            launchGame(freshGame);
+          } else {
+            showToast(`Google Drive conectado! ${state.games.length} jogos prontos.`);
+          }
         } catch (err) {
+          state.drive.pendingGameAfterLogin = null;
           setConnectionStatus(false, "Erro no Drive");
           showToast(err.message, 6000);
         }
       },
-    });
+    };
 
+    if (state.drive.userEmail) {
+      tokenConfig.hint = state.drive.userEmail;
+    }
+
+    state.drive.tokenClient = window.google.accounts.oauth2.initTokenClient(tokenConfig);
     state.drive.tokenClient.requestAccessToken({ prompt: "" });
   }
 
@@ -828,6 +948,13 @@
   // ==================== Inicialização do Emulador ====================
 
   async function launchGame(game) {
+    // Se for jogo do Google Drive e o token expirou (>1h), renova automaticamente e já abre o jogo!
+    if (game.source === "gdrive" && !hasValidDriveToken()) {
+      showToast("Renovando sessão do Google Drive para abrir o jogo...", 3500);
+      startGoogleDriveLogin({ pendingGame: game });
+      return;
+    }
+
     const objectUrls = [];
     let gameUrl = "";
     let biosUrl = null;
@@ -1043,8 +1170,16 @@
     el.settingsOverlay.classList.add("hidden");
   }
 
-  el.btnConnectDrive.addEventListener("click", startGoogleDriveLogin);
-  el.btnHeroDrive.addEventListener("click", startGoogleDriveLogin);
+  el.btnConnectDrive.addEventListener("click", () => {
+    if (state.mode === "gdrive" && hasValidDriveToken()) {
+      loadGoogleDriveLibrary()
+        .then(() => showToast(`Biblioteca atualizada! ${state.games.length} jogos.`))
+        .catch(() => startGoogleDriveLogin());
+    } else {
+      startGoogleDriveLogin();
+    }
+  });
+  el.btnHeroDrive.addEventListener("click", () => startGoogleDriveLogin());
   el.btnSettings.addEventListener("click", openSettingsModal);
   el.btnHeroSettings.addEventListener("click", openSettingsModal);
   el.btnEmptySettings.addEventListener("click", openSettingsModal);
@@ -1166,7 +1301,44 @@
       }
     }
 
-    // 3. Aguarda conexão com Google Drive ou configuração manual
+    // 3. Restaura sessão/catálogo do Google Drive automaticamente ao recarregar a página
+    const savedToken = loadSavedDriveToken();
+    if (savedToken && savedToken.userEmail) {
+      state.drive.userEmail = savedToken.userEmail;
+    }
+
+    const cachedCatalog = loadDriveCatalogCache();
+    if (cachedCatalog) {
+      state.mode = "gdrive";
+      state.games = cachedCatalog.games;
+      state.biosInfo = cachedCatalog.biosInfo || null;
+      state.drive.rootFolderId = cachedCatalog.rootFolderId || null;
+      state.drive.rootFolderName = cachedCatalog.folderName || "Videogames";
+      state.drive.savesFolderId = cachedCatalog.savesFolderId || null;
+      renderRecentGames();
+      renderLibrary();
+    }
+
+    if (savedToken && savedToken.accessToken && Date.now() < (savedToken.expiresAt || 0) - 90_000) {
+      state.drive.accessToken = savedToken.accessToken;
+      state.drive.expiresAt = savedToken.expiresAt;
+      try {
+        await loadGoogleDriveLibrary();
+        return;
+      } catch (err) {
+        console.warn("Token salvo falhou, mantendo catálogo em cache:", err);
+        clearSavedDriveToken(true);
+      }
+    }
+
+    if (cachedCatalog) {
+      state.drive.needsReconnect = true;
+      setConnectionStatus(false, "Drive em espera (clique num jogo)");
+      el.btnConnectDrive.textContent = "Reconectar Google Drive";
+      return;
+    }
+
+    // 4. Primeiro acesso neste navegador
     setConnectionStatus(false, "Pronto para conectar");
     renderRecentGames();
     renderLibrary();
