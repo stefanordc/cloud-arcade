@@ -54,6 +54,8 @@
     "jackie chan stuntmaster (usa).chd": { title: "Jackie Chan Stuntmaster", year: 2000, genre: "Ação / Luta", accent: ["#eab308", "#991b1b"], icon: "🥋" },
     "medal of honor (usa).chd": { title: "Medal of Honor", year: 1999, genre: "Tiro / FPS", accent: ["#4d7c0f", "#1e293b"], icon: "🎖️" },
     "resident evil 3 - nemesis (usa).chd": { title: "Resident Evil 3: Nemesis", year: 1999, genre: "Survival Horror", accent: ["#991b1b", "#18181b"], icon: "☣️" },
+    "castlevania - symphony of the night (usa).chd": { title: "Castlevania: Symphony of the Night", year: 1997, genre: "Ação / Metroidvania", accent: ["#581c87", "#0f172a"], icon: "🦇" },
+    "tony hawk's pro skater 2 (usa).chd": { title: "Tony Hawk's Pro Skater 2", year: 2000, genre: "Esporte / Skate", accent: ["#ea580c", "#1e293b"], icon: "🛹" },
     "donkey kong country (u) (v1.2) [!].smc": { title: "Donkey Kong Country", year: 1994, genre: "Plataforma", accent: ["#15803d", "#713f12"], icon: "🦍" },
     "legend of zelda, the - a link to the past (usa).sfc": { title: "The Legend of Zelda: A Link to the Past", year: 1991, genre: "Aventura / RPG", accent: ["#ca8a04", "#065f46"], icon: "🗡️" },
     "super mario kart (usa).sfc": { title: "Super Mario Kart", year: 1992, genre: "Corrida / Kart", accent: ["#dc2626", "#1d4ed8"], icon: "🏆" },
@@ -737,49 +739,133 @@
     });
   }
 
+  async function findAllDriveFolders(names) {
+    const clauses = names
+      .map((n) => `name='${n.replace(/'/g, "\\'")}'`)
+      .join(" or ");
+    return driveList(`mimeType='application/vnd.google-apps.folder' and (${clauses}) and trashed=false`);
+  }
+
+  async function listFilesRecursive(folderId, maxDepth = 2) {
+    const children = await driveList(`'${folderId}' in parents and trashed=false`);
+    const files = [];
+    for (const item of children) {
+      if (item.mimeType === "application/vnd.google-apps.folder") {
+        if (maxDepth > 0) {
+          const nested = await listFilesRecursive(item.id, maxDepth - 1);
+          files.push(...nested);
+        }
+      } else {
+        files.push(item);
+      }
+    }
+    return files;
+  }
+
   async function loadGoogleDriveLibrary() {
     setConnectionStatus(false, "Lendo Google Drive...");
     const targetName = (state.settings.driveFolderName || "Videogames").trim();
+    const rootNames = Array.from(new Set([targetName, "Videogames", "upload-para-nuvem", "novos-para-subir"]));
 
-    let root = await findDriveFolder(targetName);
-    if (!root && targetName !== "upload-para-nuvem") {
-      root = await findDriveFolder("upload-para-nuvem");
-    }
-    if (!root) {
+    const rootFolders = await findAllDriveFolders(rootNames);
+    // Também procura pastas de console colocadas diretamente na raiz do Meu Drive (ex: "Gameboy Advanced", "gba", "Master System")
+    const looseConsoleNames = Array.from(
+      new Set(Object.values(CONSOLES).flatMap((c) => c.driveFolders.concat(["Gameboy Advanced", "Game Boy Advance", "Master System", "Super Nintendo", "PS1"])))
+    );
+    const looseConsoleFolders = await findAllDriveFolders(looseConsoleNames);
+
+    if (!rootFolders.length && !looseConsoleFolders.length) {
       throw new Error(
-        `Pasta "${targetName}" não encontrada no seu Google Drive. Suba a pasta "upload-para-nuvem" e renomeie para "${targetName}".`
+        `Pasta "${targetName}" não encontrada no seu Google Drive. Suba a pasta "upload-para-nuvem" para o Meu Drive.`
       );
     }
 
-    state.drive.rootFolderId = root.id;
+    // Prioriza a pasta principal (Videogames ou upload-para-nuvem) para salvar saves/novos uploads
+    const primaryRoot =
+      rootFolders.find((f) => f.name.toLowerCase() === targetName.toLowerCase()) ||
+      rootFolders.find((f) => f.name.toLowerCase() === "upload-para-nuvem") ||
+      rootFolders[0] ||
+      looseConsoleFolders[0];
+
+    state.drive.rootFolderId = primaryRoot.id;
     state.drive.savesByName.clear();
     state.biosInfo = null;
 
-    const rootChildren = await driveList(`'${root.id}' in parents and trashed=false`);
-    const byNameLower = new Map(rootChildren.map((f) => [f.name.toLowerCase(), f]));
-
-    // Tenta ler library.json para metadados bonitos (título, ano, gênero, cores)
     const metaByFileName = new Map();
-    const libFile = byNameLower.get("library.json");
-    if (libFile) {
-      try {
-        const resp = await fetch(
-          `https://www.googleapis.com/drive/v3/files/${libFile.id}?alt=media`,
-          { headers: { Authorization: `Bearer ${state.drive.accessToken}` } }
-        );
-        if (resp.ok) {
-          const cat = await resp.json();
-          for (const g of cat.games || []) {
-            metaByFileName.set(g.fileName.toLowerCase(), g);
+    const consoleFoldersByCore = new Map(Object.keys(CONSOLES).map((k) => [k, []]));
+    const seenConsoleFolderIds = new Set();
+
+    function matchCoreForFolderName(nameLower) {
+      for (const [core, def] of Object.entries(CONSOLES)) {
+        if (def.driveFolders.includes(nameLower)) return core;
+      }
+      if (nameLower.includes("gameboy") || nameLower.includes("game boy") || nameLower === "gba") return "gba";
+      if (nameLower.includes("master system") || nameLower === "sms" || nameLower === "mastersystem") return "segaMS";
+      if (nameLower.includes("super nintendo") || nameLower === "snes") return "snes";
+      if (nameLower === "ps1" || nameLower === "psx" || nameLower.includes("playstation")) return "psx";
+      return null;
+    }
+
+    let savesFolder = null;
+    const biosFolders = [];
+
+    for (const root of rootFolders) {
+      const rootChildren = await driveList(`'${root.id}' in parents and trashed=false`);
+      for (const child of rootChildren) {
+        const lower = child.name.toLowerCase();
+        if (child.mimeType === "application/vnd.google-apps.folder") {
+          if (lower === "saves" && !savesFolder) {
+            savesFolder = child;
+          } else if (lower === "bios") {
+            biosFolders.push(child);
+          } else if (lower === "novos-para-subir" || lower === "upload-para-nuvem") {
+            // Se o usuário soltou uma subpasta inteira dentro da outra, também inspeciona os filhos dela
+            const subChildren = await driveList(`'${child.id}' in parents and trashed=false`);
+            for (const sc of subChildren) {
+              if (sc.mimeType === "application/vnd.google-apps.folder") {
+                const c = matchCoreForFolderName(sc.name.toLowerCase());
+                if (c && !seenConsoleFolderIds.has(sc.id)) {
+                  seenConsoleFolderIds.add(sc.id);
+                  consoleFoldersByCore.get(c).push(sc);
+                }
+              }
+            }
+          } else {
+            const c = matchCoreForFolderName(lower);
+            if (c && !seenConsoleFolderIds.has(child.id)) {
+              seenConsoleFolderIds.add(child.id);
+              consoleFoldersByCore.get(c).push(child);
+            }
           }
+        } else if (lower === "library.json") {
+          try {
+            const resp = await fetch(
+              `https://www.googleapis.com/drive/v3/files/${child.id}?alt=media`,
+              { headers: { Authorization: `Bearer ${state.drive.accessToken}` } }
+            );
+            if (resp.ok) {
+              const cat = await resp.json();
+              for (const g of cat.games || []) {
+                metaByFileName.set(g.fileName.toLowerCase(), g);
+              }
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
+      }
+    }
+
+    // Inclui também pastas de console soltas no Drive (ex: "Gameboy Advanced" na raiz do Meu Drive)
+    for (const lf of looseConsoleFolders) {
+      const c = matchCoreForFolderName(lf.name.toLowerCase());
+      if (c && !seenConsoleFolderIds.has(lf.id)) {
+        seenConsoleFolderIds.add(lf.id);
+        consoleFoldersByCore.get(c).push(lf);
+      }
     }
 
     // Subpasta saves/
-    let savesFolder = byNameLower.get("saves");
     if (!savesFolder) {
-      savesFolder = await ensureDriveSubfolder("saves", root.id);
+      savesFolder = await ensureDriveSubfolder("saves", primaryRoot.id);
     }
     state.drive.savesFolderId = savesFolder.id;
     const saveFiles = await driveList(`'${savesFolder.id}' in parents and trashed=false`);
@@ -788,31 +874,36 @@
     }
 
     // Subpasta bios/
-    const biosFolder = byNameLower.get("bios");
-    if (biosFolder) {
+    for (const biosFolder of biosFolders) {
       const biosFiles = await driveList(`'${biosFolder.id}' in parents and trashed=false`);
       const binFiles = biosFiles.filter((f) => /\.bin$/i.test(f.name));
       const preferred =
         binFiles.find((f) => /scph5501|scph1001|psxonpsp660/i.test(f.name)) || binFiles[0];
       if (preferred) {
         state.biosInfo = { name: preferred.name, driveFileId: preferred.id };
+        break;
       }
     }
 
-    // Escaneia ps1/, snes/, gba/ e sms/ dinamicamente (novos jogos aparecem sozinhos!)
+    // Escaneia todas as pastas de cada console recursivamente (inclusive subpastas como Jogos/)
     const discovered = [];
-    const seenIds = new Set();
+    const seenKeys = new Set();
 
     for (const [core, def] of Object.entries(CONSOLES)) {
-      const matchedFolders = def.driveFolders
-        .map((name) => byNameLower.get(name))
-        .filter(Boolean);
-
-      for (const folder of matchedFolders) {
-        const roms = await driveList(`'${folder.id}' in parents and trashed=false`);
+      const folders = consoleFoldersByCore.get(core) || [];
+      for (const folder of folders) {
+        const roms = await listFilesRecursive(folder.id, 2);
         for (const rf of roms) {
-          if (!def.exts.test(rf.name) || seenIds.has(rf.id)) continue;
-          seenIds.add(rf.id);
+          if (!def.exts.test(rf.name)) continue;
+          // Ignora arquivos muito pequenos (< 8 KB) que costumam ser páginas HTML de erro
+          const sizeNum = Number(rf.size) || 0;
+          if (sizeNum > 0 && sizeNum < 10000 && /\.(zip|7z|rar|chd|gba|sfc|smc|sms)$/i.test(rf.name)) {
+            continue;
+          }
+          const dedupeKey = `${core}::${rf.name.toLowerCase()}`;
+          if (seenKeys.has(dedupeKey)) continue;
+          seenKeys.add(dedupeKey);
+
           const catalogMeta = metaByFileName.get(rf.name.toLowerCase());
           const fallback = defaultMetaForFile(rf.name, core);
           const stem = rf.name.replace(/\.[^.]+$/, "");
@@ -829,7 +920,7 @@
             icon: (catalogMeta && catalogMeta.icon) || fallback.icon,
             accent: (catalogMeta && catalogMeta.accent) || fallback.accent,
             fileName: rf.name,
-            sizeBytes: Number(rf.size) || (catalogMeta && catalogMeta.sizeBytes) || 0,
+            sizeBytes: sizeNum || (catalogMeta && catalogMeta.sizeBytes) || 0,
             source: "gdrive",
             driveFileId: rf.id,
             srmName,
@@ -843,7 +934,7 @@
 
     state.mode = "gdrive";
     state.games = discovered;
-    state.drive.rootFolderName = root.name;
+    state.drive.rootFolderName = primaryRoot.name;
     state.drive.needsReconnect = false;
 
     // Descobre e-mail da conta para facilitar futuras reconexões automáticas (login_hint)
@@ -858,7 +949,7 @@
 
     await loadRecentFromDrive();
     saveDriveCatalogCache();
-    setConnectionStatus(true, `Google Drive (${root.name})`);
+    setConnectionStatus(true, `Google Drive (${primaryRoot.name})`);
     el.btnConnectDrive.textContent = "Atualizar Drive";
     if (el.btnUploadDrive) el.btnUploadDrive.classList.remove("hidden");
     renderRecentGames();
