@@ -788,7 +788,7 @@
     do {
       const params = new URLSearchParams({
         q,
-        fields: "nextPageToken,files(id,name,mimeType,size)",
+        fields: "nextPageToken,files(id,name,mimeType,size,parents)",
         pageSize: "200",
         spaces: "drive",
       });
@@ -1013,6 +1013,53 @@
       }
     }
 
+    // Ignora arquivos dentro de pastas de PlayStation 2 para que .chd de PS2 não apareçam em PS1
+    const ps2Folders = await findAllDriveFolders(["ps2", "PS2", "Playstation 2", "PlayStation 2"]);
+    const ps2FolderIds = new Set(ps2Folders.map((f) => f.id));
+
+    // Também busca globalmente no Drive por extensões inequívocas (.gba, .sms, .sfc, .smc, .chd)
+    // assim encontra qualquer ROM mesmo que tenha sido colocada em outra pasta ou na raiz do Meu Drive!
+    const globalRomFiles = await driveList(
+      "trashed=false and mimeType!='application/vnd.google-apps.folder' and " +
+        "(name contains '.gba' or name contains '.GBA' or name contains '.sms' or name contains '.SMS' " +
+        "or name contains '.sfc' or name contains '.SFC' or name contains '.smc' or name contains '.SMC' " +
+        "or name contains '.chd' or name contains '.CHD')"
+    );
+    for (const rf of globalRomFiles) {
+      if (Array.isArray(rf.parents) && rf.parents.some((pid) => ps2FolderIds.has(pid))) continue;
+      const core = detectCoreByExtension(rf.name);
+      if (!core || !CONSOLES[core]) continue;
+      const sizeNum = Number(rf.size) || 0;
+      if (sizeNum > 0 && sizeNum < 10000) continue;
+      const dedupeKey = `${core}::${rf.name.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+
+      const def = CONSOLES[core];
+      const catalogMeta = metaByFileName.get(rf.name.toLowerCase());
+      const fallback = defaultMetaForFile(rf.name, core);
+      const stem = rf.name.replace(/\.[^.]+$/, "");
+      const srmName = `${stem}.srm`;
+      const driveSaveId = state.drive.savesByName.get(srmName.toLowerCase()) || null;
+
+      discovered.push({
+        id: `${core}-${rf.id}`,
+        title: (catalogMeta && catalogMeta.title) || fallback.title,
+        core,
+        console: def.name,
+        year: (catalogMeta && catalogMeta.year) || fallback.year || "",
+        genre: (catalogMeta && catalogMeta.genre) || fallback.genre,
+        icon: (catalogMeta && catalogMeta.icon) || fallback.icon,
+        accent: (catalogMeta && catalogMeta.accent) || fallback.accent,
+        fileName: rf.name,
+        sizeBytes: sizeNum || (catalogMeta && catalogMeta.sizeBytes) || 0,
+        source: "gdrive",
+        driveFileId: rf.id,
+        srmName,
+        driveSaveId,
+      });
+    }
+
     discovered.sort((a, b) => a.console.localeCompare(b.console) || a.title.localeCompare(b.title));
 
     state.mode = "gdrive";
@@ -1048,6 +1095,30 @@
     return null;
   }
 
+  function uploadFileXhr(url, method, body, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, url, true);
+      xhr.setRequestHeader("Authorization", `Bearer ${state.drive.accessToken}`);
+      if (method === "PATCH") {
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      }
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(ev.loaded, ev.total);
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+        else reject(new Error(`HTTP ${xhr.status}: ${(xhr.responseText || "").slice(0, 140)}`));
+      };
+      xhr.onerror = () => reject(new Error("Erro de rede durante o upload"));
+      xhr.onabort = () => reject(Object.assign(new Error("Upload cancelado"), { name: "AbortError" }));
+      state.abortController = { abort: () => xhr.abort() };
+      xhr.send(body);
+    });
+  }
+
   async function uploadRomsToDrive(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
@@ -1058,7 +1129,7 @@
     }
 
     el.dlTitle.textContent = "Enviando ROMs para o Google Drive...";
-    el.dlSubtitle.textContent = "Os arquivos estão sendo salvos nas pastas corretas do seu Drive.";
+    el.dlSubtitle.textContent = "Os arquivos estão sendo salvos automaticamente nas pastas certas (ps1/, snes/, gba/, sms/) do seu Drive.";
     el.dlFill.style.width = "0%";
     el.dlBytes.textContent = `0 / ${files.length} arquivos`;
     el.dlPercent.textContent = "0%";
@@ -1076,9 +1147,9 @@
         }
         const folderName = CONSOLES[core].uploadFolder;
         el.dlTitle.textContent = `Enviando (${i + 1}/${files.length}): ${file.name}`;
-        el.dlBytes.textContent = `${formatBytes(file.size)} → ${folderName}/`;
-        el.dlFill.style.width = `${Math.round((i / files.length) * 100)}%`;
-        el.dlPercent.textContent = `${Math.round((i / files.length) * 100)}%`;
+        el.dlBytes.textContent = `0 MB / ${formatBytes(file.size)} → ${folderName}/`;
+        el.dlFill.style.width = "0%";
+        el.dlPercent.textContent = "0%";
 
         const targetFolder = await ensureDriveSubfolder(folderName, state.drive.rootFolderId);
         const safeName = file.name.replace(/'/g, "\\'");
@@ -1086,19 +1157,20 @@
           `'${targetFolder.id}' in parents and name='${safeName}' and trashed=false`
         );
 
+        const onProg = (loaded, total) => {
+          const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+          el.dlFill.style.width = `${pct}%`;
+          el.dlBytes.textContent = `${formatBytes(loaded)} / ${formatBytes(total)} → ${folderName}/`;
+          el.dlPercent.textContent = `${pct}%`;
+        };
+
         if (existing[0]) {
-          const resp = await fetch(
+          await uploadFileXhr(
             `https://www.googleapis.com/upload/drive/v3/files/${existing[0].id}?uploadType=media`,
-            {
-              method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${state.drive.accessToken}`,
-                "Content-Type": "application/octet-stream",
-              },
-              body: file,
-            }
+            "PATCH",
+            file,
+            onProg
           );
-          if (!resp.ok) throw new Error(`Erro ${resp.status} ao atualizar ${file.name}`);
         } else {
           const form = new FormData();
           form.append(
@@ -1108,15 +1180,12 @@
             })
           );
           form.append("file", file);
-          const resp = await fetch(
+          await uploadFileXhr(
             "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
-            {
-              method: "POST",
-              headers: { Authorization: `Bearer ${state.drive.accessToken}` },
-              body: form,
-            }
+            "POST",
+            form,
+            onProg
           );
-          if (!resp.ok) throw new Error(`Erro ${resp.status} ao enviar ${file.name}`);
         }
         uploaded++;
       }
@@ -1129,8 +1198,10 @@
         5000
       );
     } catch (err) {
-      showToast(`Erro no envio: ${err.message}`, 6000);
+      if (err.name === "AbortError") showToast("Envio cancelado.");
+      else showToast(`Erro no envio: ${err.message}`, 6000);
     } finally {
+      state.abortController = null;
       el.downloadOverlay.classList.add("hidden");
     }
   }
