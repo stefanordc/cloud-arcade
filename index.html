@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cloud Arcade — SNES &amp; PS1 no Navegador</title>
+  <title>Cloud Arcade — PS1, SNES, GBA &amp; Master System</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#6366f1" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
-  <script src="./config.js?v=4"></script>
+  <link rel="stylesheet" href="./styles.css?v=5" />
+  <script src="./config.js?v=5"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -17,7 +17,7 @@
         <div class="brand-icon" aria-hidden="true">🎮</div>
         <div>
           <h1>Cloud Arcade</h1>
-          <span>Super Nintendo &amp; PlayStation 1 no navegador</span>
+          <span>PS1 · Super Nintendo · Game Boy Advance · Master System</span>
         </div>
       </div>
 
@@ -26,6 +26,8 @@
           <span class="status-dot"></span>
           <span id="status-text">Desconectado</span>
         </div>
+        <button id="btn-upload-drive" class="btn btn-primary hidden" title="Enviar novas ROMs direto para seu Google Drive">+ Subir ROMs</button>
+        <input id="drive-upload-input" type="file" multiple accept=".chd,.pbp,.iso,.bin,.sfc,.smc,.gba,.sms" class="hidden" />
         <button id="btn-connect-drive" class="btn btn-drive">Conectar Google Drive</button>
         <button id="btn-settings" class="btn">Configurar Nuvem</button>
         <button id="btn-help" class="btn btn-ghost">Controles</button>
@@ -60,6 +62,8 @@
             <button class="pill pill-sm active" data-recent-filter="all">Todos</button>
             <button class="pill pill-sm" data-recent-filter="psx">PS1</button>
             <button class="pill pill-sm" data-recent-filter="snes">SNES</button>
+            <button class="pill pill-sm" data-recent-filter="gba">GBA</button>
+            <button class="pill pill-sm" data-recent-filter="segaMS">Master System</button>
           </div>
           <button id="btn-clear-recent" class="btn btn-sm btn-ghost">Limpar</button>
         </div>
@@ -73,6 +77,8 @@
         <button class="pill active" data-filter="all">Todos</button>
         <button class="pill" data-filter="psx">PlayStation 1</button>
         <button class="pill" data-filter="snes">Super Nintendo</button>
+        <button class="pill" data-filter="gba">Game Boy Advance</button>
+        <button class="pill" data-filter="segaMS">Master System</button>
       </div>
 
       <div class="search-box">
@@ -102,8 +108,8 @@
     <div id="dropzone" class="dropzone">
       Arraste uma ROM aqui para jogar sem enviar nada, ou
       <label for="local-rom-input">escolha um arquivo do PC</label>
-      (<code>.sfc</code>, <code>.smc</code>, <code>.chd</code>, <code>.pbp</code>, <code>.iso</code>, <code>.bin</code>).
-      <input id="local-rom-input" type="file" accept=".sfc,.smc,.chd,.pbp,.iso,.bin,.zip" class="hidden" />
+      (<code>.chd</code>, <code>.sfc</code>, <code>.smc</code>, <code>.gba</code>, <code>.sms</code>, <code>.pbp</code>, <code>.iso</code>).
+      <input id="local-rom-input" type="file" accept=".sfc,.smc,.gba,.sms,.chd,.pbp,.iso,.bin" class="hidden" />
     </div>
   </main>
 
@@ -221,6 +227,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./app.js?v=4"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

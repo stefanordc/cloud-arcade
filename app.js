@@ -7,6 +7,70 @@
   const DRIVE_CATALOG_CACHE_KEY = "cloud_arcade_drive_catalog_v1";
   const RECENT_DRIVE_FILE = "history.json";
   const MAX_RECENT_ITEMS = 20;
+
+  const CONSOLES = {
+    psx: {
+      short: "PS1",
+      name: "PlayStation 1",
+      uploadFolder: "ps1",
+      driveFolders: ["ps1", "playstation", "psx"],
+      exts: /\.(chd|pbp|iso|bin|img)$/i,
+      icon: "💿",
+      accent: ["#0284c7", "#1e293b"],
+    },
+    snes: {
+      short: "SNES",
+      name: "Super Nintendo",
+      uploadFolder: "snes",
+      driveFolders: ["snes", "super nintendo"],
+      exts: /\.(sfc|smc|zip)$/i,
+      icon: "🕹️",
+      accent: ["#7c3aed", "#1e1b4b"],
+    },
+    gba: {
+      short: "GBA",
+      name: "Game Boy Advance",
+      uploadFolder: "gba",
+      driveFolders: ["gba", "gameboy advanced", "gameboy advance"],
+      exts: /\.(gba|zip)$/i,
+      icon: "👾",
+      accent: ["#db2777", "#312e81"],
+    },
+    segaMS: {
+      short: "Master System",
+      name: "Master System",
+      uploadFolder: "sms",
+      driveFolders: ["sms", "master system", "mastersystem"],
+      exts: /\.(sms|zip)$/i,
+      icon: "🎯",
+      accent: ["#0d9488", "#1e3a8a"],
+    },
+  };
+
+  const BUILTIN_META = {
+    "crash bandicoot (usa).chd": { title: "Crash Bandicoot", year: 1996, genre: "Plataforma", accent: ["#f97316", "#b91c1c"], icon: "🦊" },
+    "ctr - crash team racing (usa).chd": { title: "Crash Team Racing", year: 1999, genre: "Corrida / Kart", accent: ["#f59e0b", "#7c2d12"], icon: "🏎️" },
+    "gran turismo 2 (usa) (arcade mode) (rev 1).chd": { title: "Gran Turismo 2 (Arcade)", year: 1999, genre: "Corrida / Simulação", accent: ["#0284c7", "#1e3a8a"], icon: "🏁" },
+    "jackie chan stuntmaster (usa).chd": { title: "Jackie Chan Stuntmaster", year: 2000, genre: "Ação / Luta", accent: ["#eab308", "#991b1b"], icon: "🥋" },
+    "medal of honor (usa).chd": { title: "Medal of Honor", year: 1999, genre: "Tiro / FPS", accent: ["#4d7c0f", "#1e293b"], icon: "🎖️" },
+    "resident evil 3 - nemesis (usa).chd": { title: "Resident Evil 3: Nemesis", year: 1999, genre: "Survival Horror", accent: ["#991b1b", "#18181b"], icon: "☣️" },
+    "donkey kong country (u) (v1.2) [!].smc": { title: "Donkey Kong Country", year: 1994, genre: "Plataforma", accent: ["#15803d", "#713f12"], icon: "🦍" },
+    "legend of zelda, the - a link to the past (usa).sfc": { title: "The Legend of Zelda: A Link to the Past", year: 1991, genre: "Aventura / RPG", accent: ["#ca8a04", "#065f46"], icon: "🗡️" },
+    "super mario kart (usa).sfc": { title: "Super Mario Kart", year: 1992, genre: "Corrida / Kart", accent: ["#dc2626", "#1d4ed8"], icon: "🏆" },
+    "super mario world (u) [!].smc": { title: "Super Mario World", year: 1990, genre: "Plataforma", accent: ["#2563eb", "#16a34a"], icon: "⭐" },
+    "aladdin (usa).sfc": { title: "Disney's Aladdin", year: 1993, genre: "Plataforma / Ação", accent: ["#7e22ce", "#d97706"], icon: "🪔" },
+    "contra iii - the alien wars (usa).sfc": { title: "Contra III: The Alien Wars", year: 1992, genre: "Ação / Run & Gun", accent: ["#b91c1c", "#1e293b"], icon: "🔥" },
+    "street fighter ii turbo (v1.0) (e) [!].smc": { title: "Street Fighter II Turbo", year: 1993, genre: "Luta", accent: ["#ea580c", "#1d4ed8"], icon: "🥊" },
+    "street racer (usa).sfc": { title: "Street Racer", year: 1994, genre: "Corrida / Kart", accent: ["#0ea5e9", "#be123c"], icon: "🚗" },
+    "super bomberman 5 gold cartridge (j) [!].smc": { title: "Super Bomberman 5", year: 1997, genre: "Ação / Arcade", accent: ["#f59e0b", "#1d4ed8"], icon: "💣" },
+    "top gear (usa).sfc": { title: "Top Gear", year: 1992, genre: "Corrida", accent: ["#e11d48", "#0f172a"], icon: "🏎️" },
+    "pokemon - firered version (usa, europe) (rev 1).gba": { title: "Pokémon FireRed", year: 2004, genre: "RPG / Aventura", accent: ["#dc2626", "#f97316"], icon: "🔥" },
+    "geraldinho (brazil).sms": { title: "Geraldinho", year: 1994, genre: "Plataforma", accent: ["#0d9488", "#1e3a8a"], icon: "🕹️" },
+  };
+
+  function consoleInfo(core) {
+    return CONSOLES[core] || { short: core.toUpperCase(), name: core, icon: "🎮", accent: ["#4f46e5", "#0f172a"] };
+  }
   const DEFAULT_CFG = Object.assign(
     {
       driveFolderName: "Videogames",
@@ -68,6 +132,8 @@
     dropzone: document.getElementById("dropzone"),
     localRomInput: document.getElementById("local-rom-input"),
 
+    btnUploadDrive: document.getElementById("btn-upload-drive"),
+    driveUploadInput: document.getElementById("drive-upload-input"),
     btnConnectDrive: document.getElementById("btn-connect-drive"),
     btnHeroDrive: document.getElementById("btn-hero-drive"),
     btnSettings: document.getElementById("btn-settings"),
@@ -283,13 +349,14 @@
 
   function recordRecentGame(game) {
     if (!game || !game.core || !game.fileName) return;
+    const info = consoleInfo(game.core);
     const entry = {
       fileName: game.fileName,
       title: game.title || prettyTitleFromFilename(game.fileName),
       core: game.core,
-      console: game.console || (game.core === "psx" ? "PlayStation 1" : "Super Nintendo"),
-      icon: game.icon || (game.core === "psx" ? "💿" : "🕹️"),
-      accent: game.accent || (game.core === "psx" ? ["#0284c7", "#1e293b"] : ["#7c3aed", "#1e1b4b"]),
+      console: game.console || info.name,
+      icon: game.icon || info.icon,
+      accent: game.accent || info.accent,
       playedAt: Date.now(),
     };
     const key = recentKey(entry);
@@ -380,7 +447,7 @@
         <div class="recent-body">
           <div class="recent-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
           <div class="recent-card-sub">
-            <span class="console-badge ${item.core}">${item.core === "psx" ? "PS1" : "SNES"}</span>
+            <span class="console-badge ${item.core}">${consoleInfo(item.core).short}</span>
             <span>${formatRelativeTime(item.playedAt)}</span>
           </div>
         </div>
@@ -451,17 +518,15 @@
   }
 
   function defaultMetaForFile(fname, core) {
-    const title = prettyTitleFromFilename(fname);
-    const palette =
-      core === "psx"
-        ? ["#0284c7", "#1e293b"]
-        : ["#7c3aed", "#1e1b4b"];
+    const builtin = BUILTIN_META[(fname || "").toLowerCase()];
+    if (builtin) return builtin;
+    const info = consoleInfo(core);
     return {
-      title,
+      title: prettyTitleFromFilename(fname),
       year: "",
-      genre: core === "psx" ? "PlayStation 1" : "Super Nintendo",
-      icon: core === "psx" ? "💿" : "🕹️",
-      accent: palette,
+      genre: info.name,
+      icon: info.icon,
+      accent: info.accent,
     };
   }
 
@@ -478,11 +543,16 @@
     });
 
     const totalSize = state.games.reduce((acc, g) => acc + (g.sizeBytes || 0), 0);
-    const ps1Count = state.games.filter((g) => g.core === "psx").length;
-    const snesCount = state.games.filter((g) => g.core === "snes").length;
+    const counts = Object.keys(CONSOLES)
+      .map((core) => {
+        const n = state.games.filter((g) => g.core === core).length;
+        return n > 0 ? `${n} ${CONSOLES[core].short}` : null;
+      })
+      .filter(Boolean)
+      .join(" · ");
 
     if (state.games.length > 0) {
-      el.librarySummary.textContent = `${state.games.length} jogos (${ps1Count} PS1 · ${snesCount} SNES) — ${formatBytes(totalSize)} na fonte`;
+      el.librarySummary.textContent = `${state.games.length} jogos (${counts}) — ${formatBytes(totalSize)} na fonte`;
     } else {
       el.librarySummary.textContent = "Nenhuma biblioteca conectada";
     }
@@ -526,7 +596,7 @@
         <div class="game-cover" style="background: linear-gradient(135deg, ${c1}, ${c2});">
           <div class="cover-pattern" aria-hidden="true">${game.icon || "🎮"}</div>
           <div class="cover-top">
-            <span class="console-badge ${game.core}">${game.core === "psx" ? "PS1" : "SNES"}</span>
+            <span class="console-badge ${game.core}">${consoleInfo(game.core).short}</span>
             ${hasSave ? `<span class="save-badge">Save</span>` : ""}
           </div>
           <div class="cover-title">${escapeHtml(game.title)}</div>
@@ -728,41 +798,43 @@
       }
     }
 
-    // Escaneia ps1/ e snes/ dinamicamente (se você subir mais jogos no futuro, aparecem sozinhos!)
+    // Escaneia ps1/, snes/, gba/ e sms/ dinamicamente (novos jogos aparecem sozinhos!)
     const discovered = [];
-    const folderDefs = [
-      { key: "ps1", core: "psx", consoleName: "PlayStation 1", exts: /\.(chd|pbp|iso|bin|img)$/i },
-      { key: "snes", core: "snes", consoleName: "Super Nintendo", exts: /\.(sfc|smc|zip)$/i },
-    ];
+    const seenIds = new Set();
 
-    for (const def of folderDefs) {
-      const folder = byNameLower.get(def.key);
-      if (!folder) continue;
-      const roms = await driveList(`'${folder.id}' in parents and trashed=false`);
-      for (const rf of roms) {
-        if (!def.exts.test(rf.name)) continue;
-        const catalogMeta = metaByFileName.get(rf.name.toLowerCase());
-        const fallback = defaultMetaForFile(rf.name, def.core);
-        const stem = rf.name.replace(/\.[^.]+$/, "");
-        const srmName = `${stem}.srm`;
-        const driveSaveId = state.drive.savesByName.get(srmName.toLowerCase()) || null;
+    for (const [core, def] of Object.entries(CONSOLES)) {
+      const matchedFolders = def.driveFolders
+        .map((name) => byNameLower.get(name))
+        .filter(Boolean);
 
-        discovered.push({
-          id: `${def.core}-${rf.id}`,
-          title: (catalogMeta && catalogMeta.title) || fallback.title,
-          core: def.core,
-          console: def.consoleName,
-          year: (catalogMeta && catalogMeta.year) || "",
-          genre: (catalogMeta && catalogMeta.genre) || fallback.genre,
-          icon: (catalogMeta && catalogMeta.icon) || fallback.icon,
-          accent: (catalogMeta && catalogMeta.accent) || fallback.accent,
-          fileName: rf.name,
-          sizeBytes: Number(rf.size) || (catalogMeta && catalogMeta.sizeBytes) || 0,
-          source: "gdrive",
-          driveFileId: rf.id,
-          srmName,
-          driveSaveId,
-        });
+      for (const folder of matchedFolders) {
+        const roms = await driveList(`'${folder.id}' in parents and trashed=false`);
+        for (const rf of roms) {
+          if (!def.exts.test(rf.name) || seenIds.has(rf.id)) continue;
+          seenIds.add(rf.id);
+          const catalogMeta = metaByFileName.get(rf.name.toLowerCase());
+          const fallback = defaultMetaForFile(rf.name, core);
+          const stem = rf.name.replace(/\.[^.]+$/, "");
+          const srmName = `${stem}.srm`;
+          const driveSaveId = state.drive.savesByName.get(srmName.toLowerCase()) || null;
+
+          discovered.push({
+            id: `${core}-${rf.id}`,
+            title: (catalogMeta && catalogMeta.title) || fallback.title,
+            core,
+            console: def.name,
+            year: (catalogMeta && catalogMeta.year) || fallback.year || "",
+            genre: (catalogMeta && catalogMeta.genre) || fallback.genre,
+            icon: (catalogMeta && catalogMeta.icon) || fallback.icon,
+            accent: (catalogMeta && catalogMeta.accent) || fallback.accent,
+            fileName: rf.name,
+            sizeBytes: Number(rf.size) || (catalogMeta && catalogMeta.sizeBytes) || 0,
+            source: "gdrive",
+            driveFileId: rf.id,
+            srmName,
+            driveSaveId,
+          });
+        }
       }
     }
 
@@ -787,8 +859,105 @@
     saveDriveCatalogCache();
     setConnectionStatus(true, `Google Drive (${root.name})`);
     el.btnConnectDrive.textContent = "Atualizar Drive";
+    if (el.btnUploadDrive) el.btnUploadDrive.classList.remove("hidden");
     renderRecentGames();
     renderLibrary();
+  }
+
+  function detectCoreByExtension(fileName) {
+    const ext = (fileName.split(".").pop() || "").toLowerCase();
+    if (["sfc", "smc"].includes(ext)) return "snes";
+    if (ext === "gba") return "gba";
+    if (ext === "sms") return "segaMS";
+    if (["chd", "pbp", "iso", "bin", "img"].includes(ext)) return "psx";
+    return null;
+  }
+
+  async function uploadRomsToDrive(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (state.mode !== "gdrive" || !hasValidDriveToken() || !state.drive.rootFolderId) {
+      showToast("Conecte seu Google Drive antes de enviar ROMs.", 4000);
+      startGoogleDriveLogin();
+      return;
+    }
+
+    el.dlTitle.textContent = "Enviando ROMs para o Google Drive...";
+    el.dlSubtitle.textContent = "Os arquivos estão sendo salvos nas pastas corretas do seu Drive.";
+    el.dlFill.style.width = "0%";
+    el.dlBytes.textContent = `0 / ${files.length} arquivos`;
+    el.dlPercent.textContent = "0%";
+    el.downloadOverlay.classList.remove("hidden");
+
+    let uploaded = 0;
+    let skipped = 0;
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const core = detectCoreByExtension(file.name);
+        if (!core) {
+          skipped++;
+          continue;
+        }
+        const folderName = CONSOLES[core].uploadFolder;
+        el.dlTitle.textContent = `Enviando (${i + 1}/${files.length}): ${file.name}`;
+        el.dlBytes.textContent = `${formatBytes(file.size)} → ${folderName}/`;
+        el.dlFill.style.width = `${Math.round((i / files.length) * 100)}%`;
+        el.dlPercent.textContent = `${Math.round((i / files.length) * 100)}%`;
+
+        const targetFolder = await ensureDriveSubfolder(folderName, state.drive.rootFolderId);
+        const safeName = file.name.replace(/'/g, "\\'");
+        const existing = await driveList(
+          `'${targetFolder.id}' in parents and name='${safeName}' and trashed=false`
+        );
+
+        if (existing[0]) {
+          const resp = await fetch(
+            `https://www.googleapis.com/upload/drive/v3/files/${existing[0].id}?uploadType=media`,
+            {
+              method: "PATCH",
+              headers: {
+                Authorization: `Bearer ${state.drive.accessToken}`,
+                "Content-Type": "application/octet-stream",
+              },
+              body: file,
+            }
+          );
+          if (!resp.ok) throw new Error(`Erro ${resp.status} ao atualizar ${file.name}`);
+        } else {
+          const form = new FormData();
+          form.append(
+            "metadata",
+            new Blob([JSON.stringify({ name: file.name, parents: [targetFolder.id] })], {
+              type: "application/json",
+            })
+          );
+          form.append("file", file);
+          const resp = await fetch(
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${state.drive.accessToken}` },
+              body: form,
+            }
+          );
+          if (!resp.ok) throw new Error(`Erro ${resp.status} ao enviar ${file.name}`);
+        }
+        uploaded++;
+      }
+
+      el.dlFill.style.width = "100%";
+      el.dlPercent.textContent = "100%";
+      await loadGoogleDriveLibrary();
+      showToast(
+        `${uploaded} jogo(s) enviado(s) para o Google Drive!${skipped ? ` (${skipped} ignorado(s) por formato)` : ""}`,
+        5000
+      );
+    } catch (err) {
+      showToast(`Erro no envio: ${err.message}`, 6000);
+    } finally {
+      el.downloadOverlay.classList.add("hidden");
+    }
   }
 
   function startGoogleDriveLogin(opts = {}) {
@@ -1043,7 +1212,7 @@
         saveSyncDebounce: null,
       };
 
-      el.playerConsoleBadge.textContent = game.core === "psx" ? "PS1" : "SNES";
+      el.playerConsoleBadge.textContent = consoleInfo(game.core).short;
       el.playerConsoleBadge.className = `console-badge ${game.core}`;
       el.playerTitle.textContent = game.title;
       el.playerStatus.textContent = initialSrmBytes
@@ -1159,12 +1328,9 @@
 
   function playLocalFile(file) {
     if (!file) return;
-    const ext = (file.name.split(".").pop() || "").toLowerCase();
-    let core = null;
-    if (["sfc", "smc"].includes(ext)) core = "snes";
-    else if (["chd", "pbp", "iso", "bin", "img"].includes(ext)) core = "psx";
-    else {
-      showToast("Formato não reconhecido. Use .sfc/.smc (SNES) ou .chd/.pbp/.iso/.bin (PS1).", 5000);
+    const core = detectCoreByExtension(file.name);
+    if (!core) {
+      showToast("Formato não reconhecido. Use .sfc/.smc (SNES), .gba (GBA), .sms (Master System) ou .chd/.pbp/.iso/.bin (PS1).", 5500);
       return;
     }
 
@@ -1173,7 +1339,7 @@
       id: `local-${Date.now()}`,
       title: meta.title,
       core,
-      console: core === "psx" ? "PlayStation 1" : "Super Nintendo",
+      console: consoleInfo(core).name,
       fileName: file.name,
       sizeBytes: file.size,
       source: "file",
@@ -1193,6 +1359,16 @@
 
   function closeSettingsModal() {
     el.settingsOverlay.classList.add("hidden");
+  }
+
+  if (el.btnUploadDrive && el.driveUploadInput) {
+    el.btnUploadDrive.addEventListener("click", () => el.driveUploadInput.click());
+    el.driveUploadInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length) {
+        uploadRomsToDrive(e.target.files);
+      }
+      e.target.value = "";
+    });
   }
 
   el.btnConnectDrive.addEventListener("click", () => {

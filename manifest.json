@@ -1,7 +1,7 @@
 {
-  "name": "Cloud Arcade — SNES & PS1",
+  "name": "Cloud Arcade — PS1, SNES, GBA & Master System",
   "short_name": "Cloud Arcade",
-  "description": "Sua biblioteca pessoal de Super Nintendo e PlayStation 1 direto no navegador.",
+  "description": "Sua biblioteca pessoal de PlayStation 1, Super Nintendo, Game Boy Advance e Master System direto no navegador.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0b0e17",

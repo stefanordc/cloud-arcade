@@ -11,6 +11,8 @@
   --accent-light: #818cf8;
   --snes: #a855f7;
   --ps1: #38bdf8;
+  --gba: #ec4899;
+  --sms: #14b8a6;
   --success: #22c55e;
   --warning: #f59e0b;
   --danger: #ef4444;
@@ -272,6 +274,18 @@ body {
 .pill.active[data-recent-filter="psx"] {
   background: #0284c7;
   border-color: var(--ps1);
+}
+
+.pill.active[data-filter="gba"],
+.pill.active[data-recent-filter="gba"] {
+  background: #db2777;
+  border-color: var(--gba);
+}
+
+.pill.active[data-filter="segaMS"],
+.pill.active[data-recent-filter="segaMS"] {
+  background: #0d9488;
+  border-color: var(--sms);
 }
 
 .search-box {
@@ -552,6 +566,16 @@ body {
 .console-badge.psx {
   color: #bae6fd;
   border-color: rgba(56, 189, 248, 0.45);
+}
+
+.console-badge.gba {
+  color: #fbcfe8;
+  border-color: rgba(236, 72, 153, 0.45);
+}
+
+.console-badge.segaMS {
+  color: #99f6e4;
+  border-color: rgba(20, 184, 166, 0.45);
 }
 
 .save-badge {
