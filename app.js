@@ -322,7 +322,9 @@
   }
 
   function renderRecentGames() {
-    if (!state.recentGames.length) {
+    // Mostra sempre a seção quando há jogos na biblioteca ou histórico salvo
+    const shouldShow = state.recentGames.length > 0 || state.games.length > 0;
+    if (!shouldShow) {
       el.recentSection.classList.add("hidden");
       return;
     }
@@ -335,6 +337,10 @@
 
     if (filtered.length === 0) {
       el.recentGrid.innerHTML = "";
+      el.recentEmpty.textContent =
+        state.recentGames.length === 0
+          ? "Nenhum jogo recente ainda — clique em Jogar em qualquer título abaixo para ele aparecer aqui automaticamente."
+          : "Nenhum jogo recente encontrado para este console.";
       el.recentEmpty.classList.remove("hidden");
       return;
     }
@@ -955,6 +961,11 @@
       return;
     }
 
+    // Registra imediatamente em "Jogados por último" ao iniciar o jogo
+    if (game.source !== "file") {
+      recordRecentGame(game);
+    }
+
     const objectUrls = [];
     let gameUrl = "";
     let biosUrl = null;
@@ -1067,9 +1078,6 @@
 
       el.playerOverlay.classList.remove("hidden");
       el.playerFrame.src = `./player.html?t=${Date.now()}`;
-      if (game.source !== "file") {
-        recordRecentGame(game);
-      }
     } catch (err) {
       objectUrls.forEach((u) => URL.revokeObjectURL(u));
       if (err.name === "AbortError") {
