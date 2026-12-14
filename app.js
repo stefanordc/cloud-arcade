@@ -2,6 +2,9 @@
   "use strict";
 
   const STORAGE_KEY = "cloud_arcade_settings_v1";
+  const RECENT_STORAGE_KEY = "cloud_arcade_recent_v1";
+  const RECENT_DRIVE_FILE = "history.json";
+  const MAX_RECENT_ITEMS = 20;
   const DEFAULT_CFG = Object.assign(
     {
       driveFolderName: "Videogames",
@@ -19,6 +22,8 @@
     settings: loadSettings(),
     games: [],
     filter: "all",
+    recentFilter: "all",
+    recentGames: loadRecentGames(),
     search: "",
     baseUrl: "",
     biosInfo: null, // { name, url?, driveFileId? }
@@ -45,7 +50,13 @@
     librarySummary: document.getElementById("library-summary"),
     biosIndicator: document.getElementById("bios-indicator"),
     searchInput: document.getElementById("search-input"),
-    filterPills: document.querySelectorAll(".pill"),
+    filterPills: document.querySelectorAll(".pill[data-filter]"),
+    recentSection: document.getElementById("recent-section"),
+    recentGrid: document.getElementById("recent-grid"),
+    recentEmpty: document.getElementById("recent-empty"),
+    recentCount: document.getElementById("recent-count"),
+    recentFilterPills: document.querySelectorAll(".pill[data-recent-filter]"),
+    btnClearRecent: document.getElementById("btn-clear-recent"),
     dropzone: document.getElementById("dropzone"),
     localRomInput: document.getElementById("local-rom-input"),
 
@@ -109,6 +120,200 @@
   function saveSettings(next) {
     state.settings = Object.assign({}, state.settings, next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+  }
+
+  function recentKey(item) {
+    return `${item.core}::${(item.fileName || item.title || "").toLowerCase()}`;
+  }
+
+  function loadRecentGames() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RECENT_STORAGE_KEY) || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((x) => x && x.core && x.fileName)
+        .sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
+        .slice(0, MAX_RECENT_ITEMS);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function persistRecentLocal() {
+    try {
+      localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(state.recentGames));
+    } catch (_) {}
+  }
+
+  async function syncRecentToDrive() {
+    if (state.mode !== "gdrive" || !state.drive.accessToken || !state.drive.savesFolderId) {
+      return;
+    }
+    try {
+      const bytes = new TextEncoder().encode(JSON.stringify(state.recentGames, null, 2));
+      await uploadSaveToDrive(RECENT_DRIVE_FILE, bytes);
+    } catch (err) {
+      console.warn("Não foi possível sincronizar histórico no Drive:", err);
+    }
+  }
+
+  async function loadRecentFromDrive() {
+    const fileId = state.drive.savesByName.get(RECENT_DRIVE_FILE.toLowerCase());
+    if (!fileId) return;
+    try {
+      const resp = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
+        { headers: { Authorization: `Bearer ${state.drive.accessToken}` } }
+      );
+      if (!resp.ok) return;
+      const remote = await resp.json();
+      if (!Array.isArray(remote)) return;
+
+      // Mescla histórico local + remoto mantendo o playedAt mais recente
+      const byKey = new Map();
+      for (const item of [...state.recentGames, ...remote]) {
+        if (!item || !item.core || !item.fileName) continue;
+        const k = recentKey(item);
+        const prev = byKey.get(k);
+        if (!prev || (item.playedAt || 0) > (prev.playedAt || 0)) {
+          byKey.set(k, item);
+        }
+      }
+      state.recentGames = Array.from(byKey.values())
+        .sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
+        .slice(0, MAX_RECENT_ITEMS);
+      persistRecentLocal();
+    } catch (err) {
+      console.warn("Falha ao ler histórico do Drive:", err);
+    }
+  }
+
+  function recordRecentGame(game) {
+    if (!game || !game.core || !game.fileName) return;
+    const entry = {
+      fileName: game.fileName,
+      title: game.title || prettyTitleFromFilename(game.fileName),
+      core: game.core,
+      console: game.console || (game.core === "psx" ? "PlayStation 1" : "Super Nintendo"),
+      icon: game.icon || (game.core === "psx" ? "💿" : "🕹️"),
+      accent: game.accent || (game.core === "psx" ? ["#0284c7", "#1e293b"] : ["#7c3aed", "#1e1b4b"]),
+      playedAt: Date.now(),
+    };
+    const key = recentKey(entry);
+    state.recentGames = [
+      entry,
+      ...state.recentGames.filter((item) => recentKey(item) !== key),
+    ].slice(0, MAX_RECENT_ITEMS);
+    persistRecentLocal();
+    renderRecentGames();
+    syncRecentToDrive();
+  }
+
+  function removeRecentGame(key) {
+    state.recentGames = state.recentGames.filter((item) => recentKey(item) !== key);
+    persistRecentLocal();
+    renderRecentGames();
+    syncRecentToDrive();
+    showToast("Jogo removido de Jogados por último.");
+  }
+
+  function clearRecentGames() {
+    if (state.recentFilter === "all") {
+      state.recentGames = [];
+    } else {
+      state.recentGames = state.recentGames.filter((item) => item.core !== state.recentFilter);
+    }
+    persistRecentLocal();
+    renderRecentGames();
+    syncRecentToDrive();
+    showToast("Histórico atualizado.");
+  }
+
+  function formatRelativeTime(ts) {
+    if (!ts) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return "agora mesmo";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `há ${diffMin} min`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `há ${diffHr} h`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay === 1) return "ontem";
+    if (diffDay < 7) return `há ${diffDay} dias`;
+    return new Date(ts).toLocaleDateString("pt-BR");
+  }
+
+  function renderRecentGames() {
+    if (!state.recentGames.length) {
+      el.recentSection.classList.add("hidden");
+      return;
+    }
+
+    el.recentSection.classList.remove("hidden");
+    const filtered = state.recentGames.filter(
+      (item) => state.recentFilter === "all" || item.core === state.recentFilter
+    );
+    el.recentCount.textContent = String(filtered.length);
+
+    if (filtered.length === 0) {
+      el.recentGrid.innerHTML = "";
+      el.recentEmpty.classList.remove("hidden");
+      return;
+    }
+
+    el.recentEmpty.classList.add("hidden");
+    el.recentGrid.innerHTML = "";
+
+    for (const item of filtered) {
+      const key = recentKey(item);
+      const liveGame = state.games.find((g) => recentKey(g) === key) || null;
+      const [c1, c2] = (liveGame && liveGame.accent) || item.accent || ["#4f46e5", "#0f172a"];
+      const title = (liveGame && liveGame.title) || item.title;
+      const icon = (liveGame && liveGame.icon) || item.icon || "🎮";
+
+      const card = document.createElement("article");
+      card.className = "recent-card";
+      card.tabIndex = 0;
+      card.innerHTML = `
+        <div class="recent-thumb" style="background: linear-gradient(135deg, ${c1}, ${c2});" aria-hidden="true">
+          ${icon}
+        </div>
+        <div class="recent-body">
+          <div class="recent-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+          <div class="recent-card-sub">
+            <span class="console-badge ${item.core}">${item.core === "psx" ? "PS1" : "SNES"}</span>
+            <span>${formatRelativeTime(item.playedAt)}</span>
+          </div>
+        </div>
+        <button class="btn-remove-recent" type="button" title="Remover dos jogados por último" aria-label="Remover ${escapeHtml(title)}">✕</button>
+      `;
+
+      const removeBtn = card.querySelector(".btn-remove-recent");
+      removeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        removeRecentGame(key);
+      });
+
+      const handlePlay = () => {
+        if (liveGame) {
+          launchGame(liveGame);
+        } else if (state.mode === "none") {
+          showToast("Conecte seu Google Drive primeiro para jogar este título.", 4000);
+        } else {
+          showToast("Este jogo não foi encontrado na biblioteca conectada. Você pode removê-lo clicando no ✕.", 4500);
+        }
+      };
+
+      card.addEventListener("click", handlePlay);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handlePlay();
+        }
+      });
+
+      el.recentGrid.appendChild(card);
+    }
   }
 
   function formatBytes(bytes) {
@@ -298,6 +503,7 @@
     }
 
     setConnectionStatus(true, modeLabel);
+    renderRecentGames();
     renderLibrary();
   }
 
@@ -464,7 +670,9 @@
 
     state.mode = "gdrive";
     state.games = discovered;
+    await loadRecentFromDrive();
     setConnectionStatus(true, `Google Drive (${root.name})`);
+    renderRecentGames();
     renderLibrary();
     showToast(`Google Drive conectado! ${discovered.length} jogos prontos.`);
   }
@@ -732,6 +940,9 @@
 
       el.playerOverlay.classList.remove("hidden");
       el.playerFrame.src = `./player.html?t=${Date.now()}`;
+      if (game.source !== "file") {
+        recordRecentGame(game);
+      }
     } catch (err) {
       objectUrls.forEach((u) => URL.revokeObjectURL(u));
       if (err.name === "AbortError") {
@@ -895,6 +1106,17 @@
     });
   });
 
+  el.recentFilterPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      el.recentFilterPills.forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      state.recentFilter = pill.dataset.recentFilter;
+      renderRecentGames();
+    });
+  });
+
+  el.btnClearRecent.addEventListener("click", clearRecentGames);
+
   el.searchInput.addEventListener("input", () => {
     state.search = el.searchInput.value;
     renderLibrary();
@@ -946,6 +1168,7 @@
 
     // 3. Aguarda conexão com Google Drive ou configuração manual
     setConnectionStatus(false, "Pronto para conectar");
+    renderRecentGames();
     renderLibrary();
   }
 

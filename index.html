@@ -49,6 +49,25 @@
       </div>
     </section>
 
+    <section id="recent-section" class="recent-section hidden">
+      <div class="recent-header">
+        <div class="recent-title-group">
+          <h2>Jogados por último</h2>
+          <span id="recent-count" class="recent-count">0</span>
+        </div>
+        <div class="recent-controls">
+          <div class="filter-pills" role="tablist" aria-label="Filtrar jogados por último por console">
+            <button class="pill pill-sm active" data-recent-filter="all">Todos</button>
+            <button class="pill pill-sm" data-recent-filter="psx">PS1</button>
+            <button class="pill pill-sm" data-recent-filter="snes">SNES</button>
+          </div>
+          <button id="btn-clear-recent" class="btn btn-sm btn-ghost">Limpar</button>
+        </div>
+      </div>
+      <div id="recent-grid" class="recent-grid"></div>
+      <div id="recent-empty" class="recent-empty hidden">Nenhum jogo recente para este console.</div>
+    </section>
+
     <div class="toolbar">
       <div class="filter-pills" role="tablist">
         <button class="pill active" data-filter="all">Todos</button>
