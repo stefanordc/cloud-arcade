@@ -62,9 +62,39 @@
       }
 
       // Espelha o Analógico Esquerdo nas Setas (D-Pad) mantendo as setas físicas ativas
-      // Compatível com DualShock 4 (PS4), DualSense (PS5), Xbox e controles padrão HTML5
+      // + Botão Touchpad do PS4 (buttons[17]) para acelerar o jogo (Fast Forward) enquanto segurar
       const DEADZONE = 0.35;
+      const TOUCHPAD_BTN_INDEX = 17;
       window.__ARCADE_ANALOG_DPAD__ = launch.analogAsDpad !== false;
+
+      let touchpadHeld = false;
+      let manualFastForward = false;
+      let appliedFastForward = false;
+
+      function applyFastForwardState() {
+        const shouldFF = touchpadHeld || manualFastForward;
+        if (shouldFF === appliedFastForward) return;
+        appliedFastForward = shouldFF;
+        try {
+          const emu = window.EJS_emulator;
+          const gm = emu && emu.gameManager;
+          if (gm && typeof gm.toggleFastForward === "function") {
+            emu.isFastForward = shouldFF;
+            gm.toggleFastForward(shouldFF ? 1 : 0);
+          }
+        } catch (err) {
+          console.warn("Falha ao alternar Fast Forward:", err);
+        }
+        if (launch.onFastForwardChange) {
+          launch.onFastForwardChange(shouldFF);
+        }
+      }
+
+      window.__ARCADE_TOGGLE_FF__ = function () {
+        manualFastForward = !manualFastForward;
+        applyFastForwardState();
+        return manualFastForward || touchpadHeld;
+      };
 
       if (typeof navigator.getGamepads === "function") {
         const nativeGetGamepads = navigator.getGamepads.bind(navigator);
@@ -77,7 +107,26 @@
 
         const patchedGetGamepads = function () {
           const pads = nativeGetGamepads();
-          if (!window.__ARCADE_ANALOG_DPAD__ || !pads) return pads;
+          if (!pads) return pads;
+
+          // Verifica Touchpad do PS4 (buttons[17]) em qualquer controle conectado
+          let anyTouchpad = false;
+          for (let i = 0; i < pads.length; i++) {
+            const gp = pads[i];
+            if (gp && gp.buttons && gp.buttons.length > TOUCHPAD_BTN_INDEX) {
+              const tp = gp.buttons[TOUCHPAD_BTN_INDEX];
+              if (tp === 1 || (tp && tp.pressed)) {
+                anyTouchpad = true;
+                break;
+              }
+            }
+          }
+          if (anyTouchpad !== touchpadHeld) {
+            touchpadHeld = anyTouchpad;
+            applyFastForwardState();
+          }
+
+          if (!window.__ARCADE_ANALOG_DPAD__) return pads;
 
           const out = [];
           for (let i = 0; i < pads.length; i++) {
@@ -163,6 +212,14 @@
       window.EJS_onGameStart = function () {
         bootMsg.classList.add("hidden");
         if (launch.onStatus) launch.onStatus("Jogando");
+
+        // Configura Fast Forward sem limite de FPS (máxima velocidade para pular loadings)
+        try {
+          const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+          if (gm && typeof gm.setFastForwardRatio === "function") {
+            gm.setFastForwardRatio(0);
+          }
+        } catch (_) {}
 
         // Injeta save .srm inicial vindo do Google Drive ou pasta local
         if (launch.initialSrmBytes && window.EJS_emulator && window.EJS_emulator.gameManager) {

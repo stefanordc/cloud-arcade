@@ -165,6 +165,7 @@
     playerConsoleBadge: document.getElementById("player-console-badge"),
     playerTitle: document.getElementById("player-title"),
     playerStatus: document.getElementById("player-status"),
+    btnFastForward: document.getElementById("btn-fast-forward"),
     btnToggleAnalog: document.getElementById("btn-toggle-analog"),
     btnSyncSave: document.getElementById("btn-sync-save"),
     btnFullscreen: document.getElementById("btn-fullscreen"),
@@ -1221,6 +1222,10 @@
       el.btnSyncSave.textContent =
         state.mode === "gdrive" ? "Salvar na Nuvem (.srm)" : "Baixar Save (.srm)";
       updateAnalogButtonUI();
+      if (el.btnFastForward) {
+        el.btnFastForward.textContent = "⏩ Acelerar (Touchpad)";
+        el.btnFastForward.classList.remove("btn-primary");
+      }
 
       window.__ARCADE_LAUNCH__ = {
         core: game.core,
@@ -1233,6 +1238,13 @@
         language: DEFAULT_CFG.language,
         onStatus: (text) => {
           el.playerStatus.textContent = text;
+        },
+        onFastForwardChange: (active) => {
+          if (el.btnFastForward) {
+            el.btnFastForward.textContent = active ? "⏩ Acelerando..." : "⏩ Acelerar (Touchpad)";
+            el.btnFastForward.classList.toggle("btn-primary", active);
+          }
+          el.playerStatus.textContent = active ? "⏩ Velocidade máxima (Fast Forward)" : "Jogando";
         },
         onSrmSave: (bytes) => {
           if (state.mode !== "gdrive") return;
@@ -1422,6 +1434,15 @@
   el.btnDlCancel.addEventListener("click", () => {
     if (state.abortController) state.abortController.abort();
   });
+
+  if (el.btnFastForward) {
+    el.btnFastForward.addEventListener("click", () => {
+      try {
+        const fn = el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_TOGGLE_FF__;
+        if (fn) fn();
+      } catch (_) {}
+    });
+  }
 
   el.btnToggleAnalog.addEventListener("click", () => {
     state.analogAsDpad = !state.analogAsDpad;

@@ -6,8 +6,8 @@
   <title>Cloud Arcade — PS1, SNES, GBA &amp; Master System</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#6366f1" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
-  <script src="./config.js?v=5"></script>
+  <link rel="stylesheet" href="./styles.css?v=6" />
+  <script src="./config.js?v=6"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -174,7 +174,7 @@
     <div class="modal-card">
       <h3>Controles e Dicas</h3>
       <p class="modal-subtitle">
-        Controles USB ou Bluetooth (<strong>PS4 DualShock 4</strong>, PS5, Xbox, 8BitDo) funcionam automaticamente com <strong>Setas + Analógico Esquerdo</strong> ativados por padrão! Você também pode remapear botões clicando no ícone de controle dentro do emulador.
+        Controles USB ou Bluetooth (<strong>PS4 DualShock 4</strong>, PS5, Xbox, 8BitDo) funcionam automaticamente com <strong>Setas + Analógico Esquerdo</strong> ativados por padrão! Segure o botão <strong>Touchpad</strong> do controle de PS4 a qualquer momento para <strong>acelerar o jogo (Fast Forward)</strong> em loadings e cutscenes.
       </p>
 
       <div class="controls-grid">
@@ -216,6 +216,7 @@
       </div>
 
       <div class="player-controls">
+        <button id="btn-fast-forward" class="btn btn-sm" title="Segure o Touchpad do controle de PS4 (ou clique aqui) para acelerar loadings">⏩ Acelerar (Touchpad)</button>
         <button id="btn-toggle-analog" class="btn btn-sm" title="Permite mover tanto pelas setas (D-Pad) quanto pelo analógico esquerdo do controle">Analógico + Setas: ON</button>
         <button id="btn-sync-save" class="btn btn-sm">Salvar / Baixar .srm</button>
         <button id="btn-fullscreen" class="btn btn-sm">Tela Cheia</button>
@@ -227,6 +228,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./app.js?v=5"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>
