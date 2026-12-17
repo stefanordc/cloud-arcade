@@ -228,6 +228,8 @@
       pendingGameAfterLogin: null,
     },
     activeSession: null, // { game, objectUrls: [], currentSrmName }
+    wakeLock: null,
+    wakeLockTimer: null,
     abortController: null,
   };
 
@@ -311,6 +313,74 @@
 
     toast: document.getElementById("toast"),
   };
+
+  // ==================== Screen Wake Lock (evita bloqueio de tela jogando) ====================
+
+  async function requestWakeLock() {
+    if (!state.activeSession || document.visibilityState !== "visible") return;
+    if (state.wakeLock && !state.wakeLock.released) return;
+    if (!("wakeLock" in navigator) || !navigator.wakeLock || typeof navigator.wakeLock.request !== "function") {
+      return;
+    }
+    try {
+      const sentinel = await navigator.wakeLock.request("screen");
+      if (!state.activeSession) {
+        sentinel.release().catch(() => {});
+        return;
+      }
+      state.wakeLock = sentinel;
+      sentinel.addEventListener("release", () => {
+        if (state.wakeLock === sentinel) state.wakeLock = null;
+      });
+    } catch (err) {
+      console.warn("Wake Lock não pôde ser ativado:", err);
+    }
+  }
+
+  function startWakeLockGuard() {
+    requestWakeLock();
+    if (state.wakeLockTimer) clearInterval(state.wakeLockTimer);
+    state.wakeLockTimer = setInterval(() => {
+      if (state.activeSession && document.visibilityState === "visible" && !state.wakeLock) {
+        requestWakeLock();
+      }
+    }, 30000);
+  }
+
+  async function releaseWakeLock() {
+    if (state.wakeLockTimer) {
+      clearInterval(state.wakeLockTimer);
+      state.wakeLockTimer = null;
+    }
+    const sentinel = state.wakeLock;
+    state.wakeLock = null;
+    if (sentinel && !sentinel.released) {
+      try {
+        await sentinel.release();
+      } catch (_) {}
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && state.activeSession) {
+      requestWakeLock();
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    if (state.activeSession) requestWakeLock();
+  });
+  window.addEventListener("focus", () => {
+    if (state.activeSession) requestWakeLock();
+  });
+  window.addEventListener("pointerdown", () => {
+    if (state.activeSession && !state.wakeLock) requestWakeLock();
+  }, { passive: true });
+  window.addEventListener("keydown", () => {
+    if (state.activeSession && !state.wakeLock) requestWakeLock();
+  });
+  window.addEventListener("pagehide", () => {
+    releaseWakeLock();
+  });
 
   // ==================== Utilitários ====================
 
@@ -1929,6 +1999,7 @@
       };
 
       el.playerOverlay.classList.remove("hidden");
+      startWakeLockGuard();
       el.playerFrame.src = `./player.html?t=${Date.now()}`;
     } catch (err) {
       objectUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -1990,6 +2061,7 @@
       await exportOrSyncCurrentSave(true);
     }
     closeCheatsModal();
+    await releaseWakeLock();
     el.playerFrame.src = "about:blank";
     el.playerOverlay.classList.add("hidden");
 
