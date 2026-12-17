@@ -6,6 +6,7 @@
   const DRIVE_TOKEN_KEY = "cloud_arcade_drive_token_v1";
   const DRIVE_CATALOG_CACHE_KEY = "cloud_arcade_drive_catalog_v1";
   const VIDEO_SHADER_KEY = "cloud_arcade_video_shader_v1";
+  const CUSTOM_CHEATS_KEY = "cloud_arcade_custom_cheats_v1";
   const DEFAULT_VIDEO_SHADER = "4xScaleHQ.glslp";
   const ALLOWED_VIDEO_SHADERS = new Set([
     "4xScaleHQ.glslp",
@@ -283,11 +284,26 @@
     playerTitle: document.getElementById("player-title"),
     playerStatus: document.getElementById("player-status"),
     selectVideoShader: document.getElementById("select-video-shader"),
+    btnCheats: document.getElementById("btn-cheats"),
     btnFastForward: document.getElementById("btn-fast-forward"),
     btnToggleAnalog: document.getElementById("btn-toggle-analog"),
     btnSyncSave: document.getElementById("btn-sync-save"),
     btnFullscreen: document.getElementById("btn-fullscreen"),
     btnClosePlayer: document.getElementById("btn-close-player"),
+
+    cheatsOverlay: document.getElementById("cheats-overlay"),
+    cheatsTitle: document.getElementById("cheats-title"),
+    cheatsSearch: document.getElementById("cheats-search"),
+    cheatsList: document.getElementById("cheats-list"),
+    cheatsTipsWrap: document.getElementById("cheats-tips-wrap"),
+    cheatsTipsList: document.getElementById("cheats-tips-list"),
+    cheatsAddForm: document.getElementById("cheats-add-form"),
+    cheatNewDesc: document.getElementById("cheat-new-desc"),
+    cheatNewCode: document.getElementById("cheat-new-code"),
+    cheatsStatusNote: document.getElementById("cheats-status-note"),
+    btnCheatsDisableAll: document.getElementById("btn-cheats-disable-all"),
+    btnCheatsClose: document.getElementById("btn-cheats-close"),
+    btnCheatsCloseX: document.getElementById("btn-cheats-close-x"),
 
     toast: document.getElementById("toast"),
   };
@@ -332,6 +348,168 @@
   function updateVideoShaderUI() {
     if (!el.selectVideoShader) return;
     el.selectVideoShader.value = state.videoShader;
+  }
+
+  function loadCustomCheatsMap() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CUSTOM_CHEATS_KEY) || "{}");
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveCustomCheat(gameKey, desc, code) {
+    if (!gameKey) return;
+    try {
+      const map = loadCustomCheatsMap();
+      const list = Array.isArray(map[gameKey]) ? map[gameKey] : [];
+      list.push([desc, code]);
+      map[gameKey] = list;
+      localStorage.setItem(CUSTOM_CHEATS_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function getCheatsBundleForGame(game) {
+    const db = window.ARCADE_CHEATS || {};
+    const key = (game && game.fileName ? game.fileName : "").toLowerCase();
+    let entry = db[key];
+    if (!entry && key) {
+      const stem = key.replace(/\.[^.]+$/, "");
+      const foundKey = Object.keys(db).find((k) => k.replace(/\.[^.]+$/, "") === stem);
+      if (foundKey) entry = db[foundKey];
+    }
+    const baseCodes = entry && Array.isArray(entry.codes) ? entry.codes.slice() : [];
+    const customMap = loadCustomCheatsMap();
+    const customCodes = Array.isArray(customMap[key]) ? customMap[key] : [];
+    const tips = entry && Array.isArray(entry.tips) ? entry.tips.slice() : [];
+    return { key, codes: baseCodes.concat(customCodes), tips };
+  }
+
+  function updateCheatsButtonUI(cheats) {
+    if (!el.btnCheats) return;
+    const list = Array.isArray(cheats) ? cheats : [];
+    const activeCount = list.filter((c) => c.checked).length;
+    el.btnCheats.textContent = activeCount > 0 ? `✨ Macetes (${activeCount})` : "✨ Macetes";
+    el.btnCheats.classList.toggle("btn-primary", activeCount > 0);
+  }
+
+  function renderCheatsModal(cheats) {
+    if (!el.cheatsList || !state.activeSession) return;
+    const list = Array.isArray(cheats) ? cheats : [];
+    const query = (el.cheatsSearch ? el.cheatsSearch.value : "").trim().toLowerCase();
+    const filtered = query
+      ? list.filter(
+          (c) =>
+            (c.desc || "").toLowerCase().includes(query) ||
+            (c.code || "").toLowerCase().includes(query)
+        )
+      : list;
+
+    el.cheatsList.innerHTML = "";
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "cheats-empty";
+      empty.textContent =
+        list.length === 0
+          ? "Nenhum macete pré-cadastrado para este arquivo. Você pode adicionar um código manualmente abaixo."
+          : "Nenhum macete encontrado para essa busca.";
+      el.cheatsList.appendChild(empty);
+    } else {
+      for (const item of filtered) {
+        const row = document.createElement("label");
+        row.className = `cheat-item${item.checked ? " active" : ""}`;
+
+        const info = document.createElement("div");
+        info.className = "cheat-info";
+
+        const desc = document.createElement("div");
+        desc.className = "cheat-desc";
+        desc.textContent = item.desc;
+        if (item.custom) {
+          const tag = document.createElement("span");
+          tag.className = "cheat-tag";
+          tag.textContent = "Custom";
+          desc.appendChild(tag);
+        }
+
+        const code = document.createElement("code");
+        code.className = "cheat-code";
+        code.textContent = item.code.replace(/\+/g, " ");
+
+        info.appendChild(desc);
+        info.appendChild(code);
+
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.className = "cheat-toggle";
+        toggle.checked = Boolean(item.checked);
+        toggle.addEventListener("change", () => {
+          try {
+            const fn =
+              el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_SET_CHEAT__;
+            if (fn) {
+              const updated = fn(item.index, toggle.checked);
+              renderCheatsModal(updated);
+              updateCheatsButtonUI(updated);
+            }
+          } catch (_) {}
+        });
+
+        row.appendChild(info);
+        row.appendChild(toggle);
+        el.cheatsList.appendChild(row);
+      }
+    }
+
+    const tips = state.activeSession.cheatTips || [];
+    if (el.cheatsTipsWrap && el.cheatsTipsList) {
+      if (tips.length > 0) {
+        el.cheatsTipsWrap.classList.remove("hidden");
+        el.cheatsTipsList.innerHTML = "";
+        for (const [label, seq] of tips) {
+          const tipRow = document.createElement("div");
+          tipRow.className = "cheat-tip-row";
+          const strong = document.createElement("strong");
+          strong.textContent = label;
+          const span = document.createElement("span");
+          span.textContent = seq;
+          tipRow.appendChild(strong);
+          tipRow.appendChild(span);
+          el.cheatsTipsList.appendChild(tipRow);
+        }
+      } else {
+        el.cheatsTipsWrap.classList.add("hidden");
+      }
+    }
+
+    const activeCount = list.filter((c) => c.checked).length;
+    if (el.cheatsStatusNote) {
+      el.cheatsStatusNote.textContent = `${activeCount} ativo${activeCount === 1 ? "" : "s"} de ${list.length}`;
+    }
+    if (el.btnCheatsDisableAll) {
+      el.btnCheatsDisableAll.disabled = activeCount === 0;
+    }
+  }
+
+  function openCheatsModal() {
+    if (!state.activeSession || !el.cheatsOverlay) return;
+    if (el.cheatsTitle) {
+      el.cheatsTitle.textContent = `Macetes — ${state.activeSession.game.title}`;
+    }
+    if (el.cheatsSearch) el.cheatsSearch.value = "";
+    let cheats = [];
+    try {
+      const fn =
+        el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_GET_CHEATS__;
+      if (fn) cheats = fn();
+    } catch (_) {}
+    renderCheatsModal(cheats);
+    el.cheatsOverlay.classList.remove("hidden");
+  }
+
+  function closeCheatsModal() {
+    if (el.cheatsOverlay) el.cheatsOverlay.classList.add("hidden");
   }
 
   function updateAnalogButtonUI() {
@@ -1520,11 +1698,14 @@
       }
 
       // Configura sessão ativa
+      const cheatsBundle = getCheatsBundleForGame(game);
       state.activeSession = {
         game,
         objectUrls,
         srmName: game.srmName || `${prettyTitleFromFilename(game.fileName)}.srm`,
         saveSyncDebounce: null,
+        cheatKey: cheatsBundle.key,
+        cheatTips: cheatsBundle.tips,
       };
 
       el.playerConsoleBadge.textContent = consoleInfo(game.core).short;
@@ -1537,6 +1718,8 @@
         state.mode === "gdrive" ? "Salvar na Nuvem (.srm)" : "Baixar Save (.srm)";
       updateAnalogButtonUI();
       updateVideoShaderUI();
+      updateCheatsButtonUI([]);
+      closeCheatsModal();
       if (el.btnFastForward) {
         el.btnFastForward.textContent = "⏩ Acelerar (R3)";
         el.btnFastForward.classList.remove("btn-primary");
@@ -1550,8 +1733,15 @@
         initialSrmBytes,
         analogAsDpad: state.analogAsDpad,
         videoShader: state.videoShader,
+        cheats: cheatsBundle.codes,
         emulatorCdn: DEFAULT_CFG.emulatorCdn,
         language: DEFAULT_CFG.language,
+        onCheatsChange: (cheats) => {
+          updateCheatsButtonUI(cheats);
+          if (el.cheatsOverlay && !el.cheatsOverlay.classList.contains("hidden")) {
+            renderCheatsModal(cheats);
+          }
+        },
         onStatus: (text) => {
           el.playerStatus.textContent = text;
         },
@@ -1636,6 +1826,7 @@
     if (state.mode === "gdrive" && state.activeSession) {
       await exportOrSyncCurrentSave(true);
     }
+    closeCheatsModal();
     el.playerFrame.src = "about:blank";
     el.playerOverlay.classList.add("hidden");
 
@@ -1769,6 +1960,71 @@
       const label =
         el.selectVideoShader.options[el.selectVideoShader.selectedIndex]?.textContent || next;
       showToast(`Filtro aplicado: ${label.replace(/^Imagem:\s*/i, "")}`);
+    });
+  }
+
+  if (el.btnCheats) {
+    el.btnCheats.addEventListener("click", () => {
+      openCheatsModal();
+      el.btnCheats.blur();
+    });
+  }
+  if (el.btnCheatsClose) el.btnCheatsClose.addEventListener("click", closeCheatsModal);
+  if (el.btnCheatsCloseX) el.btnCheatsCloseX.addEventListener("click", closeCheatsModal);
+  if (el.cheatsOverlay) {
+    el.cheatsOverlay.addEventListener("click", (e) => {
+      if (e.target === el.cheatsOverlay) closeCheatsModal();
+    });
+  }
+  if (el.cheatsSearch) {
+    el.cheatsSearch.addEventListener("input", () => {
+      try {
+        const fn =
+          el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_GET_CHEATS__;
+        if (fn) renderCheatsModal(fn());
+      } catch (_) {}
+    });
+  }
+  if (el.btnCheatsDisableAll) {
+    el.btnCheatsDisableAll.addEventListener("click", () => {
+      try {
+        const fn =
+          el.playerFrame.contentWindow &&
+          el.playerFrame.contentWindow.__ARCADE_DISABLE_ALL_CHEATS__;
+        if (fn) {
+          const updated = fn();
+          renderCheatsModal(updated);
+          updateCheatsButtonUI(updated);
+          showToast("Todos os macetes foram desativados.");
+        }
+      } catch (_) {}
+    });
+  }
+  if (el.cheatsAddForm) {
+    el.cheatsAddForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const desc = (el.cheatNewDesc ? el.cheatNewDesc.value : "").trim();
+      const rawCode = (el.cheatNewCode ? el.cheatNewCode.value : "").trim();
+      if (!desc || !rawCode) {
+        showToast("Informe o nome e o código do macete.");
+        return;
+      }
+      const cleanCode = rawCode.replace(/[\s\r\n]+/g, "+").replace(/\+{2,}/g, "+").replace(/^\+|\+$/g, "");
+      if (state.activeSession && state.activeSession.cheatKey) {
+        saveCustomCheat(state.activeSession.cheatKey, desc, cleanCode);
+      }
+      try {
+        const fn =
+          el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_ADD_CHEAT__;
+        if (fn) {
+          const updated = fn(desc, cleanCode);
+          renderCheatsModal(updated);
+          updateCheatsButtonUI(updated);
+        }
+      } catch (_) {}
+      if (el.cheatNewDesc) el.cheatNewDesc.value = "";
+      if (el.cheatNewCode) el.cheatNewCode.value = "";
+      showToast("Macete adicionado (desativado por padrão).");
     });
   }
 

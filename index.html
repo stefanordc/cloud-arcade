@@ -6,8 +6,8 @@
   <title>Cloud Arcade — PS1, SNES, GBA &amp; Master System</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#6366f1" />
-  <link rel="stylesheet" href="./styles.css?v=13" />
-  <script src="./config.js?v=13"></script>
+  <link rel="stylesheet" href="./styles.css?v=14" />
+  <script src="./config.js?v=14"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -225,6 +225,7 @@
           <option value="crt-zfast">Imagem: CRT Leve</option>
           <option value="disabled">Imagem: Original (Pixels)</option>
         </select>
+        <button id="btn-cheats" class="btn btn-sm" title="Abrir macetes do jogo (todos começam desativados)">✨ Macetes</button>
         <button id="btn-fast-forward" class="btn btn-sm" title="Segure R3 (clique do analógico direito) ou Touchpad (quando suportado), ou clique aqui para acelerar loadings">⏩ Acelerar (R3)</button>
         <button id="btn-toggle-analog" class="btn btn-sm" title="Permite mover tanto pelas setas (D-Pad) quanto pelo analógico esquerdo do controle">Analógico + Setas: ON</button>
         <button id="btn-sync-save" class="btn btn-sm">Salvar / Baixar .srm</button>
@@ -233,10 +234,49 @@
       </div>
     </div>
     <iframe id="player-frame" class="player-frame" allow="autoplay; fullscreen; gamepad"></iframe>
+
+    <!-- Modal de Macetes (dentro do player-overlay para funcionar em Tela Cheia) -->
+    <div id="cheats-overlay" class="overlay cheats-overlay hidden">
+      <div class="modal-card cheats-modal-card">
+        <div class="cheats-header">
+          <div>
+            <h3 id="cheats-title">Macetes</h3>
+            <p class="modal-subtitle" style="margin-bottom: 0;">
+              Todos começam <strong>desativados</strong>. Ative o que desejar (alguns só têm efeito/desativam ao reiniciar a fase ou o jogo).
+            </p>
+          </div>
+          <button id="btn-cheats-close-x" class="btn btn-sm btn-ghost" aria-label="Fechar macetes">✕</button>
+        </div>
+
+        <div class="cheats-toolbar">
+          <input id="cheats-search" type="search" placeholder="Filtrar macetes (ex: tempo, vida, armas)..." autocomplete="off" />
+          <button id="btn-cheats-disable-all" class="btn btn-sm">Desativar todos</button>
+        </div>
+
+        <div id="cheats-list" class="cheats-list"></div>
+
+        <div id="cheats-tips-wrap" class="cheats-tips-wrap hidden">
+          <h4>Códigos no controle / Passwords</h4>
+          <div id="cheats-tips-list" class="cheats-tips-list"></div>
+        </div>
+
+        <form id="cheats-add-form" class="cheats-add-form">
+          <input id="cheat-new-desc" type="text" placeholder="Nome do código (ex: Vida Infinita)" maxlength="80" />
+          <input id="cheat-new-code" type="text" placeholder="Código (ex: 800D6562 0000)" maxlength="220" />
+          <button type="submit" class="btn btn-sm btn-primary">+ Adicionar</button>
+        </form>
+
+        <div class="modal-footer" style="margin-top: 12px;">
+          <span id="cheats-status-note" class="cheats-status-note">0 ativos</span>
+          <button id="btn-cheats-close" class="btn btn-primary">Fechar</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./app.js?v=13"></script>
+  <script src="./cheats.js?v=14"></script>
+  <script src="./app.js?v=14"></script>
 </body>
 </html>

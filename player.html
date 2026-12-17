@@ -351,6 +351,87 @@
       if (launch.stateUrl) {
         window.EJS_loadStateURL = launch.stateUrl;
       }
+      if (Array.isArray(launch.cheats) && launch.cheats.length > 0) {
+        window.EJS_cheats = launch.cheats
+          .filter((c) => Array.isArray(c) && c[0] && c[1])
+          .map((c) => [String(c[0]), String(c[1])]);
+      }
+
+      function snapshotCheats() {
+        const emu = window.EJS_emulator;
+        if (emu && Array.isArray(emu.cheats)) {
+          return emu.cheats.map((c, index) => ({
+            index,
+            desc: c.desc,
+            code: c.code,
+            checked: Boolean(c.checked),
+            custom: !c.is_permanent,
+          }));
+        }
+        return (Array.isArray(window.EJS_cheats) ? window.EJS_cheats : []).map((c, index) => ({
+          index,
+          desc: c[0],
+          code: c[1],
+          checked: false,
+          custom: false,
+        }));
+      }
+
+      function notifyCheatsChange() {
+        if (launch.onCheatsChange) {
+          try { launch.onCheatsChange(snapshotCheats()); } catch (_) {}
+        }
+      }
+
+      function syncEmulatorCheats() {
+        const emu = window.EJS_emulator;
+        if (!emu || !emu.gameManager) return;
+        if (typeof emu.updateCheatUI === "function") {
+          emu.updateCheatUI();
+        } else if (typeof emu.gameManager.resetCheat === "function") {
+          emu.gameManager.resetCheat();
+          for (let i = 0; i < emu.cheats.length; i++) {
+            const c = emu.cheats[i];
+            if (typeof emu.gameManager.setCheat === "function") {
+              emu.gameManager.setCheat(i, Boolean(c.checked), c.code);
+            }
+          }
+        }
+      }
+
+      window.__ARCADE_GET_CHEATS__ = snapshotCheats;
+
+      window.__ARCADE_SET_CHEAT__ = function (index, enabled) {
+        const emu = window.EJS_emulator;
+        if (!emu || !Array.isArray(emu.cheats) || !emu.cheats[index]) return snapshotCheats();
+        emu.cheats[index].checked = Boolean(enabled);
+        try { syncEmulatorCheats(); } catch (err) { console.warn("Falha ao aplicar macete:", err); }
+        notifyCheatsChange();
+        return snapshotCheats();
+      };
+
+      window.__ARCADE_DISABLE_ALL_CHEATS__ = function () {
+        const emu = window.EJS_emulator;
+        if (!emu || !Array.isArray(emu.cheats)) return snapshotCheats();
+        for (let i = 0; i < emu.cheats.length; i++) {
+          emu.cheats[i].checked = false;
+        }
+        try { syncEmulatorCheats(); } catch (err) { console.warn("Falha ao desativar macetes:", err); }
+        notifyCheatsChange();
+        return snapshotCheats();
+      };
+
+      window.__ARCADE_ADD_CHEAT__ = function (desc, code) {
+        const emu = window.EJS_emulator;
+        if (!emu || !Array.isArray(emu.cheats)) return snapshotCheats();
+        const cleanDesc = String(desc || "").trim();
+        const cleanCode = String(code || "").trim().replace(/[\s\r\n]+/g, "+").replace(/\+{2,}/g, "+").replace(/^\+|\+$/g, "");
+        if (!cleanDesc || !cleanCode) return snapshotCheats();
+        emu.cheats.push({ desc: cleanDesc, code: cleanCode, checked: false, is_permanent: false });
+        try { syncEmulatorCheats(); } catch (err) { console.warn("Falha ao adicionar macete:", err); }
+        notifyCheatsChange();
+        return snapshotCheats();
+      };
 
       window.EJS_ready = function () {
         bootMsg.classList.add("hidden");
@@ -368,6 +449,22 @@
             gm.setFastForwardRatio(0);
           }
           applyFastForwardState();
+        } catch (_) {}
+
+        // Garante que todos os macetes iniciem desativados ao abrir o jogo
+        try {
+          const emu = window.EJS_emulator;
+          if (emu && Array.isArray(emu.cheats) && emu.cheats.length > 0) {
+            let hadActive = false;
+            for (let i = 0; i < emu.cheats.length; i++) {
+              if (emu.cheats[i].checked) {
+                emu.cheats[i].checked = false;
+                hadActive = true;
+              }
+            }
+            if (hadActive) syncEmulatorCheats();
+          }
+          notifyCheatsChange();
         } catch (_) {}
 
         // Aplica filtro de imagem escolhido e melhorias seguras para PS1
