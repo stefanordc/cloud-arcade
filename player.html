@@ -62,28 +62,31 @@
       }
 
       // Espelha o Analógico Esquerdo nas Setas (D-Pad) mantendo as setas físicas ativas
-      // + Botão Touchpad do PS4 (buttons[17]) para acelerar o jogo (Fast Forward) enquanto segurar
+      // + R3 (buttons[11], clique do analógico direito) e Touchpad (buttons[17], quando exposto pelo SO)
+      //   para acelerar o jogo (Fast Forward) enquanto segurar.
+      // Nota: no Linux, o kernel expõe o touchpad do DualShock 4 como mouse separado (não como buttons[17]).
       const DEADZONE = 0.35;
-      const TOUCHPAD_BTN_INDEX = 17;
+      const FF_R3_BTN_INDEX = 11;
+      const FF_TOUCHPAD_BTN_INDEX = 17;
       window.__ARCADE_ANALOG_DPAD__ = launch.analogAsDpad !== false;
 
-      let touchpadHeld = false;
+      let ffButtonHeld = false;
       let manualFastForward = false;
       let appliedFastForward = false;
 
       function applyFastForwardState() {
-        const shouldFF = touchpadHeld || manualFastForward;
+        const shouldFF = ffButtonHeld || manualFastForward;
         if (shouldFF === appliedFastForward) return;
-        appliedFastForward = shouldFF;
         try {
           const emu = window.EJS_emulator;
           const gm = emu && emu.gameManager;
-          if (gm && typeof gm.toggleFastForward === "function") {
-            emu.isFastForward = shouldFF;
-            gm.toggleFastForward(shouldFF ? 1 : 0);
-          }
+          if (!gm || typeof gm.toggleFastForward !== "function") return;
+          appliedFastForward = shouldFF;
+          emu.isFastForward = shouldFF;
+          gm.toggleFastForward(shouldFF ? 1 : 0);
         } catch (err) {
           console.warn("Falha ao alternar Fast Forward:", err);
+          return;
         }
         if (launch.onFastForwardChange) {
           launch.onFastForwardChange(shouldFF);
@@ -93,13 +96,14 @@
       window.__ARCADE_TOGGLE_FF__ = function () {
         manualFastForward = !manualFastForward;
         applyFastForwardState();
-        return manualFastForward || touchpadHeld;
+        return manualFastForward || ffButtonHeld;
       };
 
       if (typeof navigator.getGamepads === "function") {
         const nativeGetGamepads = navigator.getGamepads.bind(navigator);
+        const isBtnPressed = (btn) => btn === 1 || Boolean(btn && btn.pressed);
         const cloneButton = (btn, forcePressed) => {
-          const pressed = Boolean(forcePressed || (btn && (btn === 1 || btn.pressed)));
+          const pressed = Boolean(forcePressed || isBtnPressed(btn));
           const touched = Boolean(pressed || (btn && btn.touched));
           const value = pressed ? 1 : (btn && typeof btn.value === "number" ? btn.value : 0);
           return { pressed, touched, value };
@@ -109,44 +113,54 @@
           const pads = nativeGetGamepads();
           if (!pads) return pads;
 
-          // Verifica Touchpad do PS4 (buttons[17]) em qualquer controle conectado
-          let anyTouchpad = false;
+          // Verifica R3 (buttons[11]) e Touchpad (buttons[17]) em qualquer controle conectado
+          let anyFF = false;
           for (let i = 0; i < pads.length; i++) {
             const gp = pads[i];
-            if (gp && gp.buttons && gp.buttons.length > TOUCHPAD_BTN_INDEX) {
-              const tp = gp.buttons[TOUCHPAD_BTN_INDEX];
-              if (tp === 1 || (tp && tp.pressed)) {
-                anyTouchpad = true;
-                break;
-              }
+            if (!gp || !gp.buttons) continue;
+            if (
+              (gp.buttons.length > FF_R3_BTN_INDEX && isBtnPressed(gp.buttons[FF_R3_BTN_INDEX])) ||
+              (gp.buttons.length > FF_TOUCHPAD_BTN_INDEX && isBtnPressed(gp.buttons[FF_TOUCHPAD_BTN_INDEX]))
+            ) {
+              anyFF = true;
+              break;
             }
           }
-          if (anyTouchpad !== touchpadHeld) {
-            touchpadHeld = anyTouchpad;
+          if (anyFF !== ffButtonHeld) {
+            ffButtonHeld = anyFF;
             applyFastForwardState();
           }
 
-          if (!window.__ARCADE_ANALOG_DPAD__) return pads;
+          const mirrorAnalog = Boolean(window.__ARCADE_ANALOG_DPAD__);
+          if (!mirrorAnalog && !anyFF) return pads;
 
           const out = [];
           for (let i = 0; i < pads.length; i++) {
             const gp = pads[i];
-            if (!gp || !gp.axes || gp.axes.length < 2 || !gp.buttons || gp.buttons.length < 16) {
+            if (!gp || !gp.buttons) {
               out.push(gp);
               continue;
             }
 
-            const lx = gp.axes[0] || 0;
-            const ly = gp.axes[1] || 0;
+            const canMirror = mirrorAnalog && gp.axes && gp.axes.length >= 2 && gp.buttons.length >= 16;
+            const hasR3Pressed = gp.buttons.length > FF_R3_BTN_INDEX && isBtnPressed(gp.buttons[FF_R3_BTN_INDEX]);
+            if (!canMirror && !hasR3Pressed) {
+              out.push(gp);
+              continue;
+            }
 
-            const analogUp = ly < -DEADZONE;
-            const analogDown = ly > DEADZONE;
-            const analogLeft = lx < -DEADZONE;
-            const analogRight = lx > DEADZONE;
+            const lx = canMirror ? (gp.axes[0] || 0) : 0;
+            const ly = canMirror ? (gp.axes[1] || 0) : 0;
+
+            const analogUp = canMirror && ly < -DEADZONE;
+            const analogDown = canMirror && ly > DEADZONE;
+            const analogLeft = canMirror && lx < -DEADZONE;
+            const analogRight = canMirror && lx > DEADZONE;
 
             const buttons = new Array(gp.buttons.length);
             for (let b = 0; b < gp.buttons.length; b++) {
-              if (b === 12) buttons[b] = cloneButton(gp.buttons[b], analogUp);
+              if (b === FF_R3_BTN_INDEX) buttons[b] = { pressed: false, touched: false, value: 0 };
+              else if (b === 12) buttons[b] = cloneButton(gp.buttons[b], analogUp);
               else if (b === 13) buttons[b] = cloneButton(gp.buttons[b], analogDown);
               else if (b === 14) buttons[b] = cloneButton(gp.buttons[b], analogLeft);
               else if (b === 15) buttons[b] = cloneButton(gp.buttons[b], analogRight);
@@ -154,9 +168,11 @@
             }
 
             // Zera axes[0]/axes[1] apenas no proxy quando espelhado nas setas para evitar duplo scroll em menus
-            const axes = Array.from(gp.axes);
-            axes[0] = 0;
-            axes[1] = 0;
+            const axes = Array.from(gp.axes || []);
+            if (canMirror) {
+              axes[0] = 0;
+              axes[1] = 0;
+            }
 
             out.push({
               id: gp.id,
@@ -323,6 +339,7 @@
       window.EJS_defaultOptions = {
         shader: currentShader,
         webgl2Enabled: "enabled",
+        "ff-ratio": "unlimited",
       };
       if (launch.core === "psx") {
         window.EJS_defaultOptions["pcsx_rearmed_dithering"] = "disabled";
@@ -350,6 +367,7 @@
           if (gm && typeof gm.setFastForwardRatio === "function") {
             gm.setFastForwardRatio(0);
           }
+          applyFastForwardState();
         } catch (_) {}
 
         // Aplica filtro de imagem escolhido e melhorias seguras para PS1

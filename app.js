@@ -1538,7 +1538,7 @@
       updateAnalogButtonUI();
       updateVideoShaderUI();
       if (el.btnFastForward) {
-        el.btnFastForward.textContent = "⏩ Acelerar (Touchpad)";
+        el.btnFastForward.textContent = "⏩ Acelerar (R3)";
         el.btnFastForward.classList.remove("btn-primary");
       }
 
@@ -1557,7 +1557,7 @@
         },
         onFastForwardChange: (active) => {
           if (el.btnFastForward) {
-            el.btnFastForward.textContent = active ? "⏩ Acelerando..." : "⏩ Acelerar (Touchpad)";
+            el.btnFastForward.textContent = active ? "⏩ Acelerando..." : "⏩ Acelerar (R3)";
             el.btnFastForward.classList.toggle("btn-primary", active);
           }
           el.playerStatus.textContent = active ? "⏩ Velocidade máxima (Fast Forward)" : "Jogando";
