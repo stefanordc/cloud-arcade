@@ -343,6 +343,7 @@
         shader: currentShader,
         webgl2Enabled: "enabled",
         "ff-ratio": "unlimited",
+        "save-save-interval": "30",
       };
       if (launch.core === "psx") {
         if (useBeetleHw) {
@@ -451,8 +452,114 @@
         return snapshotCheats();
       };
 
+      function hashBytes(bytes) {
+        if (!bytes || !bytes.length) return 0;
+        let h = 2166136261;
+        for (let i = 0; i < bytes.length; i++) {
+          h ^= bytes[i];
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function persistIdbfs(gm) {
+        try {
+          if (gm && gm.FS && typeof gm.FS.syncfs === "function") {
+            gm.FS.syncfs(false, () => {});
+          }
+        } catch (_) {}
+      }
+
+      function readCurrentSrm(gm, flushFirst) {
+        if (!gm || !gm.FS) return null;
+        if (flushFirst && typeof gm.saveSaveFiles === "function") {
+          flushingSrm = true;
+          try { gm.saveSaveFiles(); } finally { flushingSrm = false; }
+        }
+        const savePath = gm.getSaveFilePath && gm.getSaveFilePath();
+        if (savePath && gm.FS.analyzePath(savePath).exists) {
+          return new Uint8Array(gm.FS.readFile(savePath));
+        }
+        return null;
+      }
+
+      let saveReady = false;
+      let flushingSrm = false;
+      let lastSavedHash = null;
+      let lastSavedLen = 0;
+      let saveHooksAttached = false;
+      let savePollTimer = null;
+
+      function emitSrmIfChanged(bytes, force) {
+        if (!bytes || !bytes.byteLength) return null;
+        const h = hashBytes(bytes);
+        if (!force && lastSavedHash === h && lastSavedLen === bytes.byteLength) {
+          return null;
+        }
+        lastSavedHash = h;
+        lastSavedLen = bytes.byteLength;
+        const copy = new Uint8Array(bytes);
+        if (launch.onSrmSave) {
+          try { launch.onSrmSave(copy); } catch (_) {}
+        }
+        return copy;
+      }
+
+      function flushSrmIfChanged(force) {
+        if (!saveReady || flushingSrm) return null;
+        try {
+          const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+          if (!gm) return null;
+          const bytes = readCurrentSrm(gm, true);
+          if (!bytes) return null;
+          const changed = emitSrmIfChanged(bytes, force);
+          if (changed) persistIdbfs(gm);
+          return changed;
+        } catch (err) {
+          console.warn("Falha ao verificar save .srm:", err);
+          return null;
+        }
+      }
+
+      function attachSaveHooks() {
+        if (saveHooksAttached) return;
+        const emu = window.EJS_emulator;
+        if (!emu || typeof emu.on !== "function") return;
+        saveHooksAttached = true;
+
+        // Injeta o save .srm ANTES do core carregar o jogo (callMain)
+        emu.on("saveDatabaseLoaded", (fs) => {
+          if (!launch.initialSrmBytes || !fs) return;
+          try {
+            const invalidChars = /[#<$+%>!`&*'|{}/\\?"=@:^\r\n]/ig;
+            const cleanName = String(launch.gameName || "game").replace(invalidChars, "").trim() || "game";
+            const stem = cleanName.replace(/\.[^.]+$/, "");
+            const targetPath = `/data/saves/${stem}.srm`;
+            try { fs.mkdirTree("/data/saves"); } catch (_) {}
+            fs.writeFile(targetPath, new Uint8Array(launch.initialSrmBytes));
+            if (typeof fs.syncfs === "function") {
+              fs.syncfs(false, () => {});
+            }
+          } catch (err) {
+            console.warn("Falha ao pré-carregar .srm:", err);
+          }
+        });
+
+        // Evento real do EmulatorJS 4.2.3 emitido em GameManager.saveSaveFiles()
+        emu.on("saveSaveFiles", (bytes) => {
+          if (!saveReady || flushingSrm || !bytes || !bytes.byteLength) return;
+          try {
+            const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+            if (emitSrmIfChanged(arr, false)) {
+              persistIdbfs(emu.gameManager);
+            }
+          } catch (_) {}
+        });
+      }
+
       window.EJS_ready = function () {
         bootMsg.classList.add("hidden");
+        attachSaveHooks();
         if (launch.onStatus) launch.onStatus("Emulador pronto");
       };
 
@@ -512,34 +619,74 @@
           } catch (_) {}
         }
 
-        // Injeta save .srm inicial vindo do Google Drive ou pasta local
-        if (launch.initialSrmBytes && window.EJS_emulator && window.EJS_emulator.gameManager) {
-          try {
-            const gm = window.EJS_emulator.gameManager;
-            const savePath = gm.getSaveFilePath && gm.getSaveFilePath();
-            if (savePath && gm.FS) {
-              const dir = savePath.substring(0, savePath.lastIndexOf("/"));
-              try { gm.FS.mkdirTree(dir); } catch (_) {}
-              gm.FS.writeFile(savePath, new Uint8Array(launch.initialSrmBytes));
-              if (typeof gm.loadSaveFiles === "function") {
-                gm.loadSaveFiles();
+        // Garante que o save .srm inicial esteja no caminho exato do core (fallback caso nome difira)
+        attachSaveHooks();
+        if (window.EJS_emulator && window.EJS_emulator.gameManager) {
+          const gm = window.EJS_emulator.gameManager;
+          if (launch.initialSrmBytes) {
+            try {
+              const incoming = new Uint8Array(launch.initialSrmBytes);
+              const incomingHash = hashBytes(incoming);
+              const savePath = gm.getSaveFilePath && gm.getSaveFilePath();
+              if (savePath && gm.FS) {
+                const existing = gm.FS.analyzePath(savePath).exists
+                  ? new Uint8Array(gm.FS.readFile(savePath))
+                  : null;
+                if (!existing || existing.byteLength !== incoming.byteLength || hashBytes(existing) !== incomingHash) {
+                  const dir = savePath.substring(0, savePath.lastIndexOf("/"));
+                  try { gm.FS.mkdirTree(dir); } catch (_) {}
+                  gm.FS.writeFile(savePath, incoming);
+                  persistIdbfs(gm);
+                  if (typeof gm.loadSaveFiles === "function") {
+                    gm.loadSaveFiles();
+                  }
+                }
+                if (launch.onStatus) launch.onStatus("Save carregado");
               }
-              if (launch.onStatus) launch.onStatus("Save carregado da nuvem");
+            } catch (err) {
+              console.warn("Não foi possível injetar o .srm automaticamente:", err);
             }
-          } catch (err) {
-            console.warn("Não foi possível injetar o .srm automaticamente:", err);
           }
+
+          // Registra hash inicial para não sobrescrever saves com memory card vazio
+          try {
+            const initialOnDisk = readCurrentSrm(gm, false);
+            if (initialOnDisk && initialOnDisk.byteLength) {
+              lastSavedHash = hashBytes(initialOnDisk);
+              lastSavedLen = initialOnDisk.byteLength;
+            } else if (launch.initialSrmBytes) {
+              const inc = new Uint8Array(launch.initialSrmBytes);
+              lastSavedHash = hashBytes(inc);
+              lastSavedLen = inc.byteLength;
+            }
+          } catch (_) {}
+
+          saveReady = true;
+          if (savePollTimer) clearInterval(savePollTimer);
+          // Verifica a cada 10s se o memory card/SRAM mudou; só persiste quando há alteração real
+          savePollTimer = setInterval(() => {
+            flushSrmIfChanged(false);
+          }, 10000);
         }
       };
 
-      window.EJS_onSaveUpdate = function (saveEvent) {
-        if (launch.onSrmSave && saveEvent) {
-          const bytes = saveEvent.save || saveEvent;
-          if (bytes && bytes.byteLength) {
-            launch.onSrmSave(new Uint8Array(bytes));
-          }
+      const handleSaveEvent = function (saveEvent) {
+        if (!saveEvent) return;
+        const bytes = saveEvent.save || saveEvent;
+        if (bytes && bytes.byteLength) {
+          const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+          emitSrmIfChanged(arr, true);
+          persistIdbfs(window.EJS_emulator && window.EJS_emulator.gameManager);
         }
       };
+      window.EJS_onSaveUpdate = handleSaveEvent;
+      window.EJS_onSaveSave = handleSaveEvent;
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) flushSrmIfChanged(false);
+      });
+      window.addEventListener("pagehide", () => flushSrmIfChanged(false));
+      window.addEventListener("beforeunload", () => flushSrmIfChanged(false));
 
       window.EJS_onSaveState = function (stateEvent) {
         if (launch.onStateSave && stateEvent) {
@@ -555,10 +702,12 @@
         try {
           const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
           if (!gm) return null;
-          if (typeof gm.saveSaveFiles === "function") gm.saveSaveFiles();
-          const savePath = gm.getSaveFilePath && gm.getSaveFilePath();
-          if (savePath && gm.FS && gm.FS.analyzePath(savePath).exists) {
-            return gm.FS.readFile(savePath);
+          const bytes = readCurrentSrm(gm, true);
+          if (bytes && bytes.byteLength) {
+            lastSavedHash = hashBytes(bytes);
+            lastSavedLen = bytes.byteLength;
+            persistIdbfs(gm);
+            return bytes;
           }
         } catch (err) {
           console.warn("Falha ao exportar SRM:", err);

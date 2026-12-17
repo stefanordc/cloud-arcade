@@ -600,6 +600,64 @@
     } catch (_) {}
   }
 
+  function openSavesDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return resolve(null);
+      try {
+        const req = indexedDB.open("CloudArcadeSaves", 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("srm")) {
+            db.createObjectStore("srm");
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function idbSaveSrm(srmName, bytes) {
+    if (!srmName || !bytes || !bytes.byteLength) return;
+    const db = await openSavesDb();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("srm", "readwrite");
+        tx.objectStore("srm").put(
+          { bytes: new Uint8Array(bytes), updatedAt: Date.now() },
+          srmName.toLowerCase()
+        );
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  async function idbLoadSrm(srmName) {
+    if (!srmName) return null;
+    const db = await openSavesDb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("srm", "readonly");
+        const req = tx.objectStore("srm").get(srmName.toLowerCase());
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function escapeDriveName(name) {
+    return String(name || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+
   function loadDriveCatalogCache() {
     try {
       const parsed = JSON.parse(localStorage.getItem(DRIVE_CATALOG_CACHE_KEY) || "null");
@@ -1045,7 +1103,7 @@
     do {
       const params = new URLSearchParams({
         q,
-        fields: "nextPageToken,files(id,name,mimeType,size,parents)",
+        fields: "nextPageToken,files(id,name,mimeType,size,parents,modifiedTime)",
         pageSize: "200",
         spaces: "drive",
       });
@@ -1538,7 +1596,18 @@
       return false;
     }
 
-    const existingId = state.drive.savesByName.get(fileName.toLowerCase());
+    let existingId = state.drive.savesByName.get(fileName.toLowerCase());
+    if (!existingId) {
+      try {
+        const matches = await driveList(
+          `'${state.drive.savesFolderId}' in parents and name='${escapeDriveName(fileName)}' and trashed=false`
+        );
+        if (matches.length > 0) {
+          existingId = matches[0].id;
+          state.drive.savesByName.set(fileName.toLowerCase(), existingId);
+        }
+      } catch (_) {}
+    }
     const blob = new Blob([uint8Bytes], { type: "application/octet-stream" });
 
     if (existingId) {
@@ -1678,19 +1747,55 @@
       if (game.source === "file" && game.localFile) {
         gameUrl = URL.createObjectURL(game.localFile);
         objectUrls.push(gameUrl);
+        const expectedSrmName = game.srmName || `${(game.fileName || "").replace(/\.[^.]+$/, "")}.srm`;
+        const localRec = await idbLoadSrm(expectedSrmName);
+        if (localRec && localRec.bytes && localRec.bytes.byteLength) {
+          initialSrmBytes = localRec.bytes;
+        }
       } else if (game.source === "gdrive") {
         const romUrl = `https://www.googleapis.com/drive/v3/files/${game.driveFileId}?alt=media`;
         const blob = await fetchBlobWithProgress(romUrl, authHeaders, game.sizeBytes, game.title);
         gameUrl = URL.createObjectURL(blob);
         objectUrls.push(gameUrl);
 
-        // Save .srm do Google Drive
-        const saveId = game.driveSaveId || state.drive.savesByName.get((game.srmName || "").toLowerCase());
+        // Save .srm do Google Drive (com busca direta se o catálogo veio do cache)
+        const expectedSrmName = game.srmName || `${game.fileName.replace(/\.[^.]+$/, "")}.srm`;
+        let saveId = game.driveSaveId || state.drive.savesByName.get(expectedSrmName.toLowerCase());
+        let driveModifiedMs = 0;
+        if (!saveId && state.drive.savesFolderId) {
+          try {
+            const found = await driveList(
+              `'${state.drive.savesFolderId}' in parents and name='${escapeDriveName(expectedSrmName)}' and trashed=false`
+            );
+            if (found.length > 0) {
+              saveId = found[0].id;
+              driveModifiedMs = found[0].modifiedTime ? Date.parse(found[0].modifiedTime) || 0 : 0;
+              state.drive.savesByName.set(expectedSrmName.toLowerCase(), saveId);
+              game.driveSaveId = saveId;
+            }
+          } catch (_) {}
+        } else if (saveId && !driveModifiedMs) {
+          try {
+            const meta = await driveJson(
+              `https://www.googleapis.com/drive/v3/files/${saveId}?fields=id,modifiedTime`
+            );
+            if (meta && meta.modifiedTime) {
+              driveModifiedMs = Date.parse(meta.modifiedTime) || 0;
+            }
+          } catch (_) {}
+        }
+        const localRec = await idbLoadSrm(expectedSrmName);
         if (saveId) {
           initialSrmBytes = await fetchArrayBufferOptional(
             `https://www.googleapis.com/drive/v3/files/${saveId}?alt=media`,
             authHeaders
           );
+        }
+        if (localRec && localRec.bytes && localRec.bytes.byteLength) {
+          const localNewer = !initialSrmBytes || (localRec.updatedAt || 0) > driveModifiedMs + 2000;
+          if (localNewer) {
+            initialSrmBytes = localRec.bytes;
+          }
         }
 
         // BIOS de PS1 do Google Drive (se houver)
@@ -1714,6 +1819,13 @@
 
         if (game.saveUrl) {
           initialSrmBytes = await fetchArrayBufferOptional(game.saveUrl);
+        }
+        if (!initialSrmBytes) {
+          const expectedSrmName = game.srmName || `${(game.fileName || "").replace(/\.[^.]+$/, "")}.srm`;
+          const localRec = await idbLoadSrm(expectedSrmName);
+          if (localRec && localRec.bytes && localRec.bytes.byteLength) {
+            initialSrmBytes = localRec.bytes;
+          }
         }
         if (game.core === "psx" && state.biosInfo && state.biosInfo.url) {
           biosUrl = state.biosInfo.url;
@@ -1780,19 +1892,31 @@
           el.playerStatus.textContent = active ? "⏩ Velocidade máxima (Fast Forward)" : "Jogando";
         },
         onSrmSave: (bytes) => {
-          if (state.mode !== "gdrive") return;
+          if (!state.activeSession || !bytes || !bytes.byteLength) return;
+          const srmName = state.activeSession.srmName;
+          // Salva imediatamente no IndexedDB local (protege contra Ctrl+Shift+R / fechar aba)
+          idbSaveSrm(srmName, bytes);
+          if (state.mode !== "gdrive" || !hasValidDriveToken()) {
+            el.playerStatus.textContent = "Save salvo localmente";
+            return;
+          }
           clearTimeout(state.activeSession.saveSyncDebounce);
           state.activeSession.saveSyncDebounce = setTimeout(async () => {
             try {
+              if (!state.activeSession) return;
               el.playerStatus.textContent = "Sincronizando save no Drive...";
-              await uploadSaveToDrive(state.activeSession.srmName, bytes);
-              el.playerStatus.textContent = "Save sincronizado no Google Drive";
-              game.driveSaveId = state.drive.savesByName.get(state.activeSession.srmName.toLowerCase());
+              await uploadSaveToDrive(srmName, bytes);
+              const savedId = state.drive.savesByName.get(srmName.toLowerCase());
+              if (savedId) {
+                game.driveSaveId = savedId;
+                saveDriveCatalogCache();
+              }
+              el.playerStatus.textContent = "Save sincronizado no Drive";
             } catch (err) {
               console.warn(err);
-              el.playerStatus.textContent = "Falha ao sincronizar save";
+              el.playerStatus.textContent = "Save local OK (falha no Drive)";
             }
-          }, 1200);
+          }, 1000);
         },
         onStateSave: async (bytes) => {
           if (state.mode !== "gdrive") return;
@@ -1830,9 +1954,24 @@
         return;
       }
 
+      const srmName = state.activeSession.srmName;
+      await idbSaveSrm(srmName, bytes);
+
       if (state.mode === "gdrive") {
+        if (!hasValidDriveToken() || !state.drive.savesFolderId) {
+          el.playerStatus.textContent = "Save salvo localmente";
+          if (!silent) {
+            showToast("Save salvo no navegador! Reconecte o Google Drive para enviar à nuvem.", 5000);
+          }
+          return;
+        }
         el.playerStatus.textContent = "Enviando save para o Drive...";
-        await uploadSaveToDrive(state.activeSession.srmName, bytes);
+        await uploadSaveToDrive(srmName, bytes);
+        const savedId = state.drive.savesByName.get(srmName.toLowerCase());
+        if (savedId) {
+          state.activeSession.game.driveSaveId = savedId;
+          saveDriveCatalogCache();
+        }
         el.playerStatus.textContent = "Save salvo no Google Drive!";
         if (!silent) showToast("Save sincronizado com seu Google Drive!");
       } else if (!silent) {
@@ -1850,7 +1989,7 @@
   }
 
   async function closePlayer() {
-    if (state.mode === "gdrive" && state.activeSession) {
+    if (state.activeSession) {
       await exportOrSyncCurrentSave(true);
     }
     closeCheatsModal();
@@ -2207,6 +2346,12 @@
       state.drive.rootFolderId = cachedCatalog.rootFolderId || null;
       state.drive.rootFolderName = cachedCatalog.folderName || "Videogames";
       state.drive.savesFolderId = cachedCatalog.savesFolderId || null;
+      state.drive.savesByName.clear();
+      for (const g of state.games) {
+        if (g && g.driveSaveId && g.srmName) {
+          state.drive.savesByName.set(g.srmName.toLowerCase(), g.driveSaveId);
+        }
+      }
       renderRecentGames();
       renderLibrary();
     }
