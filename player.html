@@ -50,7 +50,6 @@
   </div>
   <div id="game"></div>
 
-  <script src="./shaders-extra.js?v=15"></script>
   <script>
     (function () {
       const launch = window.parent && window.parent.__ARCADE_LAUNCH__;
@@ -284,7 +283,7 @@
         };
       }
 
-      let currentShader = typeof launch.videoShader === "string" ? launch.videoShader : "xbrz-freescale.glslp";
+      let currentShader = typeof launch.videoShader === "string" ? launch.videoShader : "4xScaleHQ.glslp";
 
       function applyCanvasRendering(shaderName) {
         try {
@@ -361,10 +360,7 @@
         }
       }
 
-      if (launch.biosBytes && typeof File === "function") {
-        // Usa File com nome real (ex: scph5501.bin) para que Beetle PSX HW e PCSX-ReARMed reconheçam a BIOS
-        window.EJS_biosUrl = new File([launch.biosBytes], launch.biosName || "scph5501.bin");
-      } else if (launch.biosUrl) {
+      if (!launch.biosBytes && launch.biosUrl) {
         window.EJS_biosUrl = launch.biosUrl;
       }
       if (launch.stateUrl) {
@@ -527,9 +523,25 @@
         if (!emu || typeof emu.on !== "function") return;
         saveHooksAttached = true;
 
-        // Injeta o save .srm ANTES do core carregar o jogo (callMain)
+        // Injeta BIOS (com nome real, sem disparar downloadFile/File.split) e save .srm ANTES do callMain
         emu.on("saveDatabaseLoaded", (fs) => {
-          if (!launch.initialSrmBytes || !fs) return;
+          if (!fs) return;
+          if (launch.biosBytes) {
+            try {
+              const biosData = new Uint8Array(launch.biosBytes);
+              const biosName = String(launch.biosName || "scph5501.bin").replace(/[\\/]/g, "");
+              fs.writeFile(`/${biosName}`, biosData);
+              if (biosName.toLowerCase() !== "scph5501.bin") {
+                fs.writeFile("/scph5501.bin", biosData);
+              }
+              try { fs.mkdirTree("/home/web_user/retroarch/userdata/system"); } catch (_) {}
+              fs.writeFile(`/home/web_user/retroarch/userdata/system/${biosName}`, biosData);
+              fs.writeFile("/home/web_user/retroarch/userdata/system/scph5501.bin", biosData);
+            } catch (err) {
+              console.warn("Falha ao injetar BIOS:", err);
+            }
+          }
+          if (!launch.initialSrmBytes) return;
           try {
             const invalidChars = /[#<$+%>!`&*'|{}/\\?"=@:^\r\n]/ig;
             const cleanName = String(launch.gameName || "game").replace(invalidChars, "").trim() || "game";

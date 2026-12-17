@@ -6,8 +6,8 @@
   <title>Cloud Arcade — PS1, SNES, GBA &amp; Master System</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#6366f1" />
-  <link rel="stylesheet" href="./styles.css?v=16" />
-  <script src="./config.js?v=16"></script>
+  <link rel="stylesheet" href="./styles.css?v=17" />
+  <script src="./config.js?v=17"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -222,11 +222,12 @@
           <option value="hw4x">PS1: 4x Ultra 3D (Beta)</option>
         </select>
         <select id="select-video-shader" class="player-select" aria-label="Filtro de imagem" title="Escolha o filtro de imagem (shader) em tempo real">
-          <option value="xbrz-freescale.glslp">xBRZ (Ultra Nítido)</option>
-          <option value="4xScaleHQ.glslp">4xScaleHQ (Suave)</option>
-          <option value="sabr">SABR (2D Nítido)</option>
+          <option value="4xScaleHQ.glslp">4xScaleHQ (HD Suave)</option>
+          <option value="sabr">SABR (Ultra Nítido)</option>
           <option value="crt-lottes">CRT Arcade (Lottes)</option>
+          <option value="crt-geom.glslp">CRT Geom</option>
           <option value="crt-easymode.glslp">CRT TV Tubo</option>
+          <option value="2xScaleHQ.glslp">2xScaleHQ (Leve)</option>
           <option value="bicubic">Bicúbico</option>
           <option value="disabled">Original (Pixels)</option>
         </select>
@@ -281,7 +282,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./cheats.js?v=16"></script>
-  <script src="./app.js?v=16"></script>
+  <script src="./cheats.js?v=17"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>

@@ -5,16 +5,16 @@
   const RECENT_STORAGE_KEY = "cloud_arcade_recent_v1";
   const DRIVE_TOKEN_KEY = "cloud_arcade_drive_token_v1";
   const DRIVE_CATALOG_CACHE_KEY = "cloud_arcade_drive_catalog_v1";
-  const VIDEO_SHADER_KEY = "cloud_arcade_video_shader_v2";
-  const PSX_QUALITY_KEY = "cloud_arcade_psx_quality_v1";
+  const VIDEO_SHADER_KEY = "cloud_arcade_video_shader_v3";
   const CUSTOM_CHEATS_KEY = "cloud_arcade_custom_cheats_v1";
-  const DEFAULT_VIDEO_SHADER = "xbrz-freescale.glslp";
+  const DEFAULT_VIDEO_SHADER = "4xScaleHQ.glslp";
   const ALLOWED_VIDEO_SHADERS = new Set([
-    "xbrz-freescale.glslp",
     "4xScaleHQ.glslp",
     "sabr",
     "crt-lottes",
+    "crt-geom.glslp",
     "crt-easymode.glslp",
+    "2xScaleHQ.glslp",
     "bicubic",
     "disabled",
   ]);
@@ -207,7 +207,7 @@
     settings: loadSettings(),
     analogAsDpad: loadAnalogPreference(),
     videoShader: loadVideoShaderPreference(),
-    psxQuality: loadPsxQualityPreference(),
+    psxQuality: "stable",
     games: [],
     filter: "all",
     recentFilter: "all",
@@ -352,14 +352,6 @@
   function updateVideoShaderUI() {
     if (!el.selectVideoShader) return;
     el.selectVideoShader.value = state.videoShader;
-  }
-
-  function loadPsxQualityPreference() {
-    try {
-      const saved = localStorage.getItem(PSX_QUALITY_KEY);
-      if (saved && ALLOWED_PSX_QUALITIES.has(saved)) return saved;
-    } catch (_) {}
-    return "stable";
   }
 
   function updatePsxQualityUI(core) {
@@ -1733,6 +1725,7 @@
 
     const objectUrls = [];
     let gameUrl = "";
+    let romBlob = null;
     let biosUrl = null;
     let biosBytes = null;
     let biosName = null;
@@ -1745,7 +1738,8 @@
           : {};
 
       if (game.source === "file" && game.localFile) {
-        gameUrl = URL.createObjectURL(game.localFile);
+        romBlob = game.localFile;
+        gameUrl = URL.createObjectURL(romBlob);
         objectUrls.push(gameUrl);
         const expectedSrmName = game.srmName || `${(game.fileName || "").replace(/\.[^.]+$/, "")}.srm`;
         const localRec = await idbLoadSrm(expectedSrmName);
@@ -1755,6 +1749,7 @@
       } else if (game.source === "gdrive") {
         const romUrl = `https://www.googleapis.com/drive/v3/files/${game.driveFileId}?alt=media`;
         const blob = await fetchBlobWithProgress(romUrl, authHeaders, game.sizeBytes, game.title);
+        romBlob = blob;
         gameUrl = URL.createObjectURL(blob);
         objectUrls.push(gameUrl);
 
@@ -1814,6 +1809,7 @@
       } else {
         // Modo Local ou URL Direta / Cloudflare R2
         const blob = await fetchBlobWithProgress(game.url, {}, game.sizeBytes, game.title);
+        romBlob = blob;
         gameUrl = URL.createObjectURL(blob);
         objectUrls.push(gameUrl);
 
@@ -1836,6 +1832,7 @@
       const cheatsBundle = getCheatsBundleForGame(game);
       state.activeSession = {
         game,
+        romBlob,
         objectUrls,
         srmName: game.srmName || `${prettyTitleFromFilename(game.fileName)}.srm`,
         saveSyncDebounce: null,
@@ -2113,9 +2110,6 @@
       const next = el.selectPsxQuality.value;
       if (!ALLOWED_PSX_QUALITIES.has(next)) return;
       state.psxQuality = next;
-      try {
-        localStorage.setItem(PSX_QUALITY_KEY, next);
-      } catch (_) {}
       el.selectPsxQuality.blur();
       if (state.activeSession && state.activeSession.game.core === "psx" && window.__ARCADE_LAUNCH__) {
         try {
@@ -2126,6 +2120,12 @@
             window.__ARCADE_LAUNCH__.initialSrmBytes = srm;
           }
         } catch (_) {}
+        // EmulatorJS revoga o blob: URL após a primeira leitura; recria a partir do romBlob em memória
+        if (state.activeSession.romBlob) {
+          const freshUrl = URL.createObjectURL(state.activeSession.romBlob);
+          state.activeSession.objectUrls.push(freshUrl);
+          window.__ARCADE_LAUNCH__.gameUrl = freshUrl;
+        }
         window.__ARCADE_LAUNCH__.psxQuality = next;
         window.__ARCADE_LAUNCH__.videoShader = state.videoShader;
         el.playerStatus.textContent = "Recarregando núcleo PS1...";
