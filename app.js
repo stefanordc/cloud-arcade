@@ -5,6 +5,17 @@
   const RECENT_STORAGE_KEY = "cloud_arcade_recent_v1";
   const DRIVE_TOKEN_KEY = "cloud_arcade_drive_token_v1";
   const DRIVE_CATALOG_CACHE_KEY = "cloud_arcade_drive_catalog_v1";
+  const VIDEO_SHADER_KEY = "cloud_arcade_video_shader_v1";
+  const DEFAULT_VIDEO_SHADER = "4xScaleHQ.glslp";
+  const ALLOWED_VIDEO_SHADERS = new Set([
+    "4xScaleHQ.glslp",
+    "2xScaleHQ.glslp",
+    "sabr",
+    "bicubic",
+    "crt-easymode.glslp",
+    "crt-zfast",
+    "disabled",
+  ]);
   const RECENT_DRIVE_FILE = "history.json";
   const MAX_RECENT_ITEMS = 20;
 
@@ -192,6 +203,7 @@
     mode: "none", // "none" | "local" | "cloud-url" | "gdrive"
     settings: loadSettings(),
     analogAsDpad: loadAnalogPreference(),
+    videoShader: loadVideoShaderPreference(),
     games: [],
     filter: "all",
     recentFilter: "all",
@@ -270,6 +282,7 @@
     playerConsoleBadge: document.getElementById("player-console-badge"),
     playerTitle: document.getElementById("player-title"),
     playerStatus: document.getElementById("player-status"),
+    selectVideoShader: document.getElementById("select-video-shader"),
     btnFastForward: document.getElementById("btn-fast-forward"),
     btnToggleAnalog: document.getElementById("btn-toggle-analog"),
     btnSyncSave: document.getElementById("btn-sync-save"),
@@ -306,6 +319,19 @@
   function loadAnalogPreference() {
     const saved = localStorage.getItem("cloud_arcade_analog_dpad_v1");
     return saved === null ? true : saved === "1";
+  }
+
+  function loadVideoShaderPreference() {
+    try {
+      const saved = localStorage.getItem(VIDEO_SHADER_KEY);
+      if (saved && ALLOWED_VIDEO_SHADERS.has(saved)) return saved;
+    } catch (_) {}
+    return DEFAULT_VIDEO_SHADER;
+  }
+
+  function updateVideoShaderUI() {
+    if (!el.selectVideoShader) return;
+    el.selectVideoShader.value = state.videoShader;
   }
 
   function updateAnalogButtonUI() {
@@ -1510,6 +1536,7 @@
       el.btnSyncSave.textContent =
         state.mode === "gdrive" ? "Salvar na Nuvem (.srm)" : "Baixar Save (.srm)";
       updateAnalogButtonUI();
+      updateVideoShaderUI();
       if (el.btnFastForward) {
         el.btnFastForward.textContent = "⏩ Acelerar (Touchpad)";
         el.btnFastForward.classList.remove("btn-primary");
@@ -1522,6 +1549,7 @@
         biosUrl,
         initialSrmBytes,
         analogAsDpad: state.analogAsDpad,
+        videoShader: state.videoShader,
         emulatorCdn: DEFAULT_CFG.emulatorCdn,
         language: DEFAULT_CFG.language,
         onStatus: (text) => {
@@ -1722,6 +1750,27 @@
   el.btnDlCancel.addEventListener("click", () => {
     if (state.abortController) state.abortController.abort();
   });
+
+  if (el.selectVideoShader) {
+    updateVideoShaderUI();
+    el.selectVideoShader.addEventListener("change", () => {
+      const next = el.selectVideoShader.value;
+      if (!ALLOWED_VIDEO_SHADERS.has(next)) return;
+      state.videoShader = next;
+      try {
+        localStorage.setItem(VIDEO_SHADER_KEY, next);
+      } catch (_) {}
+      try {
+        const fn =
+          el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_SET_SHADER__;
+        if (fn) fn(next);
+      } catch (_) {}
+      el.selectVideoShader.blur();
+      const label =
+        el.selectVideoShader.options[el.selectVideoShader.selectedIndex]?.textContent || next;
+      showToast(`Filtro aplicado: ${label.replace(/^Imagem:\s*/i, "")}`);
+    });
+  }
 
   if (el.btnFastForward) {
     el.btnFastForward.addEventListener("click", () => {

@@ -844,14 +844,15 @@ body {
 }
 
 .player-bar {
-  height: 54px;
-  padding: 0 18px;
+  min-height: 54px;
+  padding: 6px 14px;
   background: #0c1120;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .player-title-wrap {
@@ -859,6 +860,7 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 200px;
 }
 
 .player-title {
@@ -877,7 +879,28 @@ body {
 .player-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.player-select {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+  transition: all 0.16s ease;
+}
+
+.player-select:hover,
+.player-select:focus {
+  background: var(--bg-card-hover);
+  border-color: rgba(129, 140, 248, 0.5);
 }
 
 .player-frame {

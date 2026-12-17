@@ -6,8 +6,8 @@
   <title>Cloud Arcade — PS1, SNES, GBA &amp; Master System</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#6366f1" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
-  <script src="./config.js?v=11"></script>
+  <link rel="stylesheet" href="./styles.css?v=12" />
+  <script src="./config.js?v=12"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -174,7 +174,7 @@
     <div class="modal-card">
       <h3>Controles e Dicas</h3>
       <p class="modal-subtitle">
-        Controles USB ou Bluetooth (<strong>PS4 DualShock 4</strong>, PS5, Xbox, 8BitDo) funcionam automaticamente com <strong>Setas + Analógico Esquerdo</strong> ativados por padrão! Segure o botão <strong>Touchpad</strong> do controle de PS4 a qualquer momento para <strong>acelerar o jogo (Fast Forward)</strong> em loadings e cutscenes.
+        Controles USB ou Bluetooth (<strong>PS4 DualShock 4</strong>, PS5, Xbox, 8BitDo) funcionam automaticamente com <strong>Setas + Analógico Esquerdo</strong> ativados e layout físico 1:1 (<strong>✕</strong> como botão principal/confirmar em PS1, Master System e GBA; no SNES corresponde ao <strong>B</strong>/pulo e <strong>□</strong> ao <strong>Y</strong>/correr). Segure o botão <strong>Touchpad</strong> do PS4 para <strong>acelerar (Fast Forward)</strong> em loadings e use o seletor de <strong>Filtro de Imagem</strong> na barra do player para escolher entre <code>4xScaleHQ</code>, <code>SABR</code>, <code>Bicúbico</code>, <code>CRT</code> ou <code>Original</code>.
       </p>
 
       <div class="controls-grid">
@@ -216,6 +216,15 @@
       </div>
 
       <div class="player-controls">
+        <select id="select-video-shader" class="player-select" aria-label="Filtro de imagem" title="Escolha o filtro de imagem (shader) em tempo real">
+          <option value="4xScaleHQ.glslp">Imagem: HD Suave (4x)</option>
+          <option value="2xScaleHQ.glslp">Imagem: Suave Leve (2x)</option>
+          <option value="sabr">Imagem: 2D Nítido (SABR)</option>
+          <option value="bicubic">Imagem: Bicúbico</option>
+          <option value="crt-easymode.glslp">Imagem: TV Tubo (CRT)</option>
+          <option value="crt-zfast">Imagem: CRT Leve</option>
+          <option value="disabled">Imagem: Original (Pixels)</option>
+        </select>
         <button id="btn-fast-forward" class="btn btn-sm" title="Segure o Touchpad do controle de PS4 (ou clique aqui) para acelerar loadings">⏩ Acelerar (Touchpad)</button>
         <button id="btn-toggle-analog" class="btn btn-sm" title="Permite mover tanto pelas setas (D-Pad) quanto pelo analógico esquerdo do controle">Analógico + Setas: ON</button>
         <button id="btn-sync-save" class="btn btn-sm">Salvar / Baixar .srm</button>
@@ -228,6 +237,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./app.js?v=11"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>
