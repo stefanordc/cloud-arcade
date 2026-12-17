@@ -5,18 +5,20 @@
   const RECENT_STORAGE_KEY = "cloud_arcade_recent_v1";
   const DRIVE_TOKEN_KEY = "cloud_arcade_drive_token_v1";
   const DRIVE_CATALOG_CACHE_KEY = "cloud_arcade_drive_catalog_v1";
-  const VIDEO_SHADER_KEY = "cloud_arcade_video_shader_v1";
+  const VIDEO_SHADER_KEY = "cloud_arcade_video_shader_v2";
+  const PSX_QUALITY_KEY = "cloud_arcade_psx_quality_v1";
   const CUSTOM_CHEATS_KEY = "cloud_arcade_custom_cheats_v1";
-  const DEFAULT_VIDEO_SHADER = "4xScaleHQ.glslp";
+  const DEFAULT_VIDEO_SHADER = "xbrz-freescale.glslp";
   const ALLOWED_VIDEO_SHADERS = new Set([
+    "xbrz-freescale.glslp",
     "4xScaleHQ.glslp",
-    "2xScaleHQ.glslp",
     "sabr",
-    "bicubic",
+    "crt-lottes",
     "crt-easymode.glslp",
-    "crt-zfast",
+    "bicubic",
     "disabled",
   ]);
+  const ALLOWED_PSX_QUALITIES = new Set(["stable", "hw2x", "hw4x"]);
   const RECENT_DRIVE_FILE = "history.json";
   const MAX_RECENT_ITEMS = 20;
 
@@ -205,6 +207,7 @@
     settings: loadSettings(),
     analogAsDpad: loadAnalogPreference(),
     videoShader: loadVideoShaderPreference(),
+    psxQuality: loadPsxQualityPreference(),
     games: [],
     filter: "all",
     recentFilter: "all",
@@ -283,6 +286,7 @@
     playerConsoleBadge: document.getElementById("player-console-badge"),
     playerTitle: document.getElementById("player-title"),
     playerStatus: document.getElementById("player-status"),
+    selectPsxQuality: document.getElementById("select-psx-quality"),
     selectVideoShader: document.getElementById("select-video-shader"),
     btnCheats: document.getElementById("btn-cheats"),
     btnFastForward: document.getElementById("btn-fast-forward"),
@@ -348,6 +352,21 @@
   function updateVideoShaderUI() {
     if (!el.selectVideoShader) return;
     el.selectVideoShader.value = state.videoShader;
+  }
+
+  function loadPsxQualityPreference() {
+    try {
+      const saved = localStorage.getItem(PSX_QUALITY_KEY);
+      if (saved && ALLOWED_PSX_QUALITIES.has(saved)) return saved;
+    } catch (_) {}
+    return "stable";
+  }
+
+  function updatePsxQualityUI(core) {
+    if (!el.selectPsxQuality) return;
+    const isPsx = core === "psx";
+    el.selectPsxQuality.classList.toggle("hidden", !isPsx);
+    if (isPsx) el.selectPsxQuality.value = state.psxQuality;
   }
 
   function loadCustomCheatsMap() {
@@ -515,8 +534,8 @@
   function updateAnalogButtonUI() {
     if (!el.btnToggleAnalog) return;
     el.btnToggleAnalog.textContent = state.analogAsDpad
-      ? "Analógico + Setas: ON"
-      : "Analógico + Setas: OFF";
+      ? "Analógico: ON"
+      : "Analógico: OFF";
     el.btnToggleAnalog.classList.toggle("btn-primary", state.analogAsDpad);
   }
 
@@ -1646,6 +1665,8 @@
     const objectUrls = [];
     let gameUrl = "";
     let biosUrl = null;
+    let biosBytes = null;
+    let biosName = null;
     let initialSrmBytes = null;
 
     try {
@@ -1679,6 +1700,8 @@
             authHeaders
           );
           if (biosBuf) {
+            biosBytes = biosBuf;
+            biosName = state.biosInfo.name || "scph5501.bin";
             biosUrl = URL.createObjectURL(new Blob([biosBuf]));
             objectUrls.push(biosUrl);
           }
@@ -1715,13 +1738,14 @@
         ? "Iniciando com seu save..."
         : "Iniciando emulador...";
       el.btnSyncSave.textContent =
-        state.mode === "gdrive" ? "Salvar na Nuvem (.srm)" : "Baixar Save (.srm)";
+        state.mode === "gdrive" ? "💾 Salvar" : "💾 Baixar";
       updateAnalogButtonUI();
       updateVideoShaderUI();
+      updatePsxQualityUI(game.core);
       updateCheatsButtonUI([]);
       closeCheatsModal();
       if (el.btnFastForward) {
-        el.btnFastForward.textContent = "⏩ Acelerar (R3)";
+        el.btnFastForward.textContent = "⏩ R3";
         el.btnFastForward.classList.remove("btn-primary");
       }
 
@@ -1730,9 +1754,12 @@
         gameUrl,
         gameName: game.fileName,
         biosUrl,
+        biosBytes,
+        biosName,
         initialSrmBytes,
         analogAsDpad: state.analogAsDpad,
         videoShader: state.videoShader,
+        psxQuality: state.psxQuality,
         cheats: cheatsBundle.codes,
         emulatorCdn: DEFAULT_CFG.emulatorCdn,
         language: DEFAULT_CFG.language,
@@ -1747,7 +1774,7 @@
         },
         onFastForwardChange: (active) => {
           if (el.btnFastForward) {
-            el.btnFastForward.textContent = active ? "⏩ Acelerando..." : "⏩ Acelerar (R3)";
+            el.btnFastForward.textContent = active ? "⏩ ON" : "⏩ R3";
             el.btnFastForward.classList.toggle("btn-primary", active);
           }
           el.playerStatus.textContent = active ? "⏩ Velocidade máxima (Fast Forward)" : "Jogando";
@@ -1941,6 +1968,40 @@
   el.btnDlCancel.addEventListener("click", () => {
     if (state.abortController) state.abortController.abort();
   });
+
+  if (el.selectPsxQuality) {
+    el.selectPsxQuality.addEventListener("change", () => {
+      const next = el.selectPsxQuality.value;
+      if (!ALLOWED_PSX_QUALITIES.has(next)) return;
+      state.psxQuality = next;
+      try {
+        localStorage.setItem(PSX_QUALITY_KEY, next);
+      } catch (_) {}
+      el.selectPsxQuality.blur();
+      if (state.activeSession && state.activeSession.game.core === "psx" && window.__ARCADE_LAUNCH__) {
+        try {
+          const exportFn =
+            el.playerFrame.contentWindow && el.playerFrame.contentWindow.__ARCADE_EXPORT_SRM__;
+          const srm = exportFn ? exportFn() : null;
+          if (srm && srm.byteLength) {
+            window.__ARCADE_LAUNCH__.initialSrmBytes = srm;
+          }
+        } catch (_) {}
+        window.__ARCADE_LAUNCH__.psxQuality = next;
+        window.__ARCADE_LAUNCH__.videoShader = state.videoShader;
+        el.playerStatus.textContent = "Recarregando núcleo PS1...";
+        el.playerFrame.src = `./player.html?t=${Date.now()}`;
+        const label =
+          el.selectPsxQuality.options[el.selectPsxQuality.selectedIndex]?.textContent || next;
+        showToast(
+          next === "stable"
+            ? `Modo ${label} ativado.`
+            : `Modo ${label} ativado (se falhar sem BIOS scph5501.bin, volte para 1x Estável).`,
+          5000
+        );
+      }
+    });
+  }
 
   if (el.selectVideoShader) {
     updateVideoShaderUI();

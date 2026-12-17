@@ -6,8 +6,8 @@
   <title>Cloud Arcade — PS1, SNES, GBA &amp; Master System</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#6366f1" />
-  <link rel="stylesheet" href="./styles.css?v=14" />
-  <script src="./config.js?v=14"></script>
+  <link rel="stylesheet" href="./styles.css?v=15" />
+  <script src="./config.js?v=15"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -216,21 +216,26 @@
       </div>
 
       <div class="player-controls">
+        <select id="select-psx-quality" class="player-select hidden" aria-label="Resolução interna 3D do PS1" title="Resolução 3D interna do PS1 (recarrega o jogo sem baixar de novo; modos HD 3D usam Beetle PSX HW e exigem BIOS scph5501.bin)">
+          <option value="stable">PS1: 1x (Estável)</option>
+          <option value="hw2x">PS1: 2x HD 3D (Beta)</option>
+          <option value="hw4x">PS1: 4x Ultra 3D (Beta)</option>
+        </select>
         <select id="select-video-shader" class="player-select" aria-label="Filtro de imagem" title="Escolha o filtro de imagem (shader) em tempo real">
-          <option value="4xScaleHQ.glslp">Imagem: HD Suave (4x)</option>
-          <option value="2xScaleHQ.glslp">Imagem: Suave Leve (2x)</option>
-          <option value="sabr">Imagem: 2D Nítido (SABR)</option>
-          <option value="bicubic">Imagem: Bicúbico</option>
-          <option value="crt-easymode.glslp">Imagem: TV Tubo (CRT)</option>
-          <option value="crt-zfast">Imagem: CRT Leve</option>
-          <option value="disabled">Imagem: Original (Pixels)</option>
+          <option value="xbrz-freescale.glslp">xBRZ (Ultra Nítido)</option>
+          <option value="4xScaleHQ.glslp">4xScaleHQ (Suave)</option>
+          <option value="sabr">SABR (2D Nítido)</option>
+          <option value="crt-lottes">CRT Arcade (Lottes)</option>
+          <option value="crt-easymode.glslp">CRT TV Tubo</option>
+          <option value="bicubic">Bicúbico</option>
+          <option value="disabled">Original (Pixels)</option>
         </select>
         <button id="btn-cheats" class="btn btn-sm" title="Abrir macetes do jogo (todos começam desativados)">✨ Macetes</button>
-        <button id="btn-fast-forward" class="btn btn-sm" title="Segure R3 (clique do analógico direito) ou Touchpad (quando suportado), ou clique aqui para acelerar loadings">⏩ Acelerar (R3)</button>
-        <button id="btn-toggle-analog" class="btn btn-sm" title="Permite mover tanto pelas setas (D-Pad) quanto pelo analógico esquerdo do controle">Analógico + Setas: ON</button>
-        <button id="btn-sync-save" class="btn btn-sm">Salvar / Baixar .srm</button>
-        <button id="btn-fullscreen" class="btn btn-sm">Tela Cheia</button>
-        <button id="btn-close-player" class="btn btn-sm btn-danger">Sair do Jogo</button>
+        <button id="btn-fast-forward" class="btn btn-sm" title="Segure R3 (clique do analógico direito) ou Touchpad (quando suportado), ou clique aqui para acelerar loadings">⏩ R3</button>
+        <button id="btn-toggle-analog" class="btn btn-sm" title="Permite mover tanto pelas setas (D-Pad) quanto pelo analógico esquerdo do controle">Analógico: ON</button>
+        <button id="btn-sync-save" class="btn btn-sm" title="Salvar ou baixar progresso (.srm)">💾 Salvar</button>
+        <button id="btn-fullscreen" class="btn btn-sm" title="Alternar Tela Cheia">Tela Cheia</button>
+        <button id="btn-close-player" class="btn btn-sm btn-danger" title="Salvar e sair do jogo">Sair</button>
       </div>
     </div>
     <iframe id="player-frame" class="player-frame" allow="autoplay; fullscreen; gamepad"></iframe>
@@ -276,7 +281,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./cheats.js?v=14"></script>
-  <script src="./app.js?v=14"></script>
+  <script src="./cheats.js?v=15"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

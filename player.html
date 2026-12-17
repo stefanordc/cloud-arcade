@@ -50,6 +50,7 @@
   </div>
   <div id="game"></div>
 
+  <script src="./shaders-extra.js?v=15"></script>
   <script>
     (function () {
       const launch = window.parent && window.parent.__ARCADE_LAUNCH__;
@@ -283,7 +284,7 @@
         };
       }
 
-      let currentShader = typeof launch.videoShader === "string" ? launch.videoShader : "4xScaleHQ.glslp";
+      let currentShader = typeof launch.videoShader === "string" ? launch.videoShader : "xbrz-freescale.glslp";
 
       function applyCanvasRendering(shaderName) {
         try {
@@ -325,9 +326,11 @@
       };
 
       const cdn = launch.emulatorCdn || "https://cdn.emulatorjs.org/stable/data/";
+      const psxQuality = launch.core === "psx" ? (launch.psxQuality || "stable") : "stable";
+      const useBeetleHw = psxQuality === "hw2x" || psxQuality === "hw4x";
 
       window.EJS_player = "#game";
-      window.EJS_core = launch.core; // "psx", "snes", "gba" ou "segaMS"
+      window.EJS_core = useBeetleHw ? "mednafen_psx_hw" : launch.core; // "psx", "snes", "gba" ou "segaMS"
       window.EJS_gameUrl = launch.gameUrl;
       window.EJS_gameName = launch.gameName || "game";
       window.EJS_pathtodata = cdn;
@@ -342,10 +345,25 @@
         "ff-ratio": "unlimited",
       };
       if (launch.core === "psx") {
-        window.EJS_defaultOptions["pcsx_rearmed_dithering"] = "disabled";
+        if (useBeetleHw) {
+          window.EJS_defaultOptions["retroarch_core"] = "mednafen_psx_hw";
+          window.EJS_defaultOptions["beetle_psx_hw_renderer"] = "hardware_gl";
+          window.EJS_defaultOptions["beetle_psx_hw_internal_resolution"] = psxQuality === "hw4x" ? "4x" : "2x";
+          window.EJS_defaultOptions["beetle_psx_hw_depth"] = "32bpp";
+          window.EJS_defaultOptions["beetle_psx_hw_dither_mode"] = "disabled";
+          window.EJS_defaultOptions["beetle_psx_hw_filter"] = "xBR";
+          window.EJS_defaultOptions["beetle_psx_hw_pgxp_mode"] = "memory only";
+          window.EJS_defaultOptions["beetle_psx_hw_pgxp_texture"] = "enabled";
+        } else {
+          window.EJS_defaultOptions["retroarch_core"] = "pcsx_rearmed";
+          window.EJS_defaultOptions["pcsx_rearmed_dithering"] = "disabled";
+        }
       }
 
-      if (launch.biosUrl) {
+      if (launch.biosBytes && typeof File === "function") {
+        // Usa File com nome real (ex: scph5501.bin) para que Beetle PSX HW e PCSX-ReARMed reconheçam a BIOS
+        window.EJS_biosUrl = new File([launch.biosBytes], launch.biosName || "scph5501.bin");
+      } else if (launch.biosUrl) {
         window.EJS_biosUrl = launch.biosUrl;
       }
       if (launch.stateUrl) {
@@ -467,23 +485,28 @@
           notifyCheatsChange();
         } catch (_) {}
 
-        // Aplica filtro de imagem escolhido e melhorias seguras para PS1
+        // Aplica filtro de imagem escolhido e melhorias para PS1
         applyVideoShader(currentShader, false);
         if (launch.core === "psx") {
           try {
             const emu = window.EJS_emulator;
             if (emu && emu.allSettings && typeof emu.changeSettingOption === "function") {
-              if (
-                Object.prototype.hasOwnProperty.call(emu.allSettings, "pcsx_rearmed_dithering") &&
-                (!emu.settings || emu.settings["pcsx_rearmed_dithering"] === undefined)
-              ) {
-                emu.changeSettingOption("pcsx_rearmed_dithering", "disabled", true);
-              }
-              if (
-                Object.prototype.hasOwnProperty.call(emu.allSettings, "pcsx_rearmed_neon_enhancement_enable") &&
-                (!emu.settings || emu.settings["pcsx_rearmed_neon_enhancement_enable"] === undefined)
-              ) {
-                emu.changeSettingOption("pcsx_rearmed_neon_enhancement_enable", "enabled", true);
+              const applyIfPresent = (key, val, force) => {
+                if (!Object.prototype.hasOwnProperty.call(emu.allSettings, key)) return;
+                if (!force && emu.settings && emu.settings[key] !== undefined) return;
+                if (emu.allSettings[key] !== val) emu.changeSettingOption(key, val, true);
+              };
+              if (useBeetleHw) {
+                applyIfPresent("beetle_psx_hw_renderer", "hardware_gl", true);
+                applyIfPresent("beetle_psx_hw_internal_resolution", psxQuality === "hw4x" ? "4x" : "2x", true);
+                applyIfPresent("beetle_psx_hw_depth", "32bpp", true);
+                applyIfPresent("beetle_psx_hw_dither_mode", "disabled", true);
+                applyIfPresent("beetle_psx_hw_filter", "xBR", true);
+                applyIfPresent("beetle_psx_hw_pgxp_mode", "memory only", true);
+                applyIfPresent("beetle_psx_hw_pgxp_texture", "enabled", true);
+              } else {
+                applyIfPresent("pcsx_rearmed_dithering", "disabled", false);
+                applyIfPresent("pcsx_rearmed_neon_enhancement_enable", "enabled", false);
               }
             }
           } catch (_) {}
